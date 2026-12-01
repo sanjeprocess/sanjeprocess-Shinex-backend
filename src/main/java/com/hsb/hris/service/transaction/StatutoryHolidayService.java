@@ -23,8 +23,9 @@ import java.util.*;
  * Statutory holiday pay:
  *  - Admin defines each holiday date with a Working Value and a Not Working Value.
  *  - Only employees ticked "Statutory Holiday Eligible" are paid.
- *  - Per holiday an eligible employee is Working or Not Working: a manual selection wins,
- *    otherwise an attendance record on that date means Working.
+ *  - Per holiday an eligible employee is Working or Not Working, from attendance only:
+ *    an attendance record on that date means Working (no manual selection is needed).
+ *  - On a Working holiday the day value covers 9 hours; hours after that are holiday OT at (Daily Rate / 9) x 2.
  *  - Monthly pay = sum of the matching value for every holiday in the month.
  */
 @Service
@@ -112,14 +113,9 @@ public class StatutoryHolidayService {
             HolidayLine line = new HolidayLine();
             line.date = h.getHolidayDate();
             line.holidayName = h.getHolidayName();
-            String manual = overrides.get(key(h.getHolidayDate(), epf));
-            if (WORKING.equals(manual) || NOT_WORKING.equals(manual)) {
-                line.status = manual;
-                line.source = "MANUAL";
-            } else {
-                line.status = attendedDates.contains(h.getHolidayDate()) ? WORKING : NOT_WORKING;
-                line.source = "ATTENDANCE";
-            }
+            // Attendance decides; selections saved earlier are no longer used
+            line.status = attendedDates.contains(h.getHolidayDate()) ? WORKING : NOT_WORKING;
+            line.source = "ATTENDANCE";
             double value = WORKING.equals(line.status) ? nz(h.getWorkingValue()) : nz(h.getNotWorkingValue());
             line.amount = eligible ? round(value) : 0.0;
             pay.lines.add(line);
@@ -130,21 +126,54 @@ public class StatutoryHolidayService {
         return pay;
     }
 
+    /** Hours of a statutory holiday covered by the day value; worked hours after these are holiday OT. */
+    public static final double HOLIDAY_DAY_HOURS = 9.0;
+
     /** Hourly pay for OT worked on a statutory holiday: (Daily Rate / 9) x 2, e.g. 1,800 / 9 x 2 = 400. */
     public static double holidayOtRate(double dailyRate) {
         return dailyRate > 0 ? round(dailyRate / 9.0 * 2.0) : 0.0;
     }
 
-    /** OT hours in these attendance rows that fall on a statutory holiday; only eligible employees get the holiday rate. */
+    /** Holiday OT pay by the minute at (Daily Rate / 9) x 2, rounded once: 2 h 02 min at 1,500 = 122 x 333.33 / 60 = 677.78. */
+    public static double holidayOtAmount(double hours, double dailyRate) {
+        return dailyRate > 0 ? com.hsb.hris.service.OtPay.amount(hours, dailyRate / 9.0 * 2.0) : 0.0;
+    }
+
+    /** Holiday OT hours: worked hours after the first 9 on each statutory holiday, by the minute; the row's OT when its hours are missing. */
     public static double holidayOtHours(Employee employee, List<StatutoryHoliday> monthHolidays, List<Attendance> rows) {
-        if (!isEligible(employee) || monthHolidays == null || monthHolidays.isEmpty() || rows == null) return 0.0;
-        Set<LocalDate> dates = new HashSet<>();
-        for (StatutoryHoliday h : monthHolidays) dates.add(h.getHolidayDate());
         double hours = 0;
-        for (Attendance a : rows) {
-            if (a.getDayIn() != null && dates.contains(a.getDayIn()) && a.getTotalOt() != null && a.getTotalOt() > 0) hours += a.getTotalOt();
+        for (Attendance a : holidayRows(employee, monthHolidays, rows)) hours += holidayRowOtHours(a);
+        return round(hours);
+    }
+
+    /** Holiday OT hours of one attendance row on a statutory holiday: every minute after the first 9 hours (11.03 h = 2.03 h). */
+    public static double holidayRowOtHours(Attendance a) {
+        if (a.getTotalWorkingHours() != null && a.getTotalWorkingHours() > 0) {
+            long minutes = Math.round(Math.max(0, a.getTotalWorkingHours() - HOLIDAY_DAY_HOURS) * 60);
+            return round(minutes / 60.0);
+        }
+        return a.getTotalOt() != null && a.getTotalOt() > 0 ? a.getTotalOt() : 0.0;
+    }
+
+    /** OT saved on statutory holiday rows; it is paid as holiday OT, so it leaves the normal OT. */
+    public static double holidayRowsOt(Employee employee, List<StatutoryHoliday> monthHolidays, List<Attendance> rows) {
+        double hours = 0;
+        for (Attendance a : holidayRows(employee, monthHolidays, rows)) {
+            if (a.getTotalOt() != null && a.getTotalOt() > 0) hours += a.getTotalOt();
         }
         return hours;
+    }
+
+    // Attendance rows on a statutory holiday; only eligible employees get the holiday rate
+    private static List<Attendance> holidayRows(Employee employee, List<StatutoryHoliday> monthHolidays, List<Attendance> rows) {
+        if (!isEligible(employee) || monthHolidays == null || monthHolidays.isEmpty() || rows == null) return List.of();
+        Set<LocalDate> dates = new HashSet<>();
+        for (StatutoryHoliday h : monthHolidays) dates.add(h.getHolidayDate());
+        List<Attendance> result = new ArrayList<>();
+        for (Attendance a : rows) {
+            if (a.getDayIn() != null && dates.contains(a.getDayIn())) result.add(a);
+        }
+        return result;
     }
 
     public StatutoryHoliday saveHoliday(StatutoryHoliday holiday) {
@@ -201,6 +230,10 @@ public class StatutoryHolidayService {
         public String status;
         public String source;
         public double amount;
+        // Filled for the statutory holiday panel: hours worked that day, holiday OT hours and their pay
+        public double workedHours;
+        public double otHours;
+        public double otAmount;
     }
 
     public static class EmployeePay {

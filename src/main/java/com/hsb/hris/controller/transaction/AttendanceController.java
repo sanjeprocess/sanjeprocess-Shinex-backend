@@ -135,6 +135,7 @@ public class AttendanceController {
             existing.setNormalDay(attendance.getNormalDay());
             existing.setSaturdayPoya(attendance.getSaturdayPoya());
             existing.setSpecialDay(attendance.getSpecialDay());
+            existing.setDayOff(attendance.getDayOff());
             existing.setLateAllowNo(attendance.getLateAllowNo());
             existing.setDayShift(attendance.getDayShift());
             existing.setSecondShift(attendance.getSecondShift());
@@ -395,6 +396,7 @@ public class AttendanceController {
                         existing.setNormalDay(a.getNormalDay());
                         existing.setSaturdayPoya(a.getSaturdayPoya());
                         existing.setSpecialDay(a.getSpecialDay());
+                        existing.setDayOff(a.getDayOff());
                         existing.setLateAllowNo(a.getLateAllowNo());
                         existing.setDayShift(a.getDayShift());
                         existing.setSecondShift(a.getSecondShift());

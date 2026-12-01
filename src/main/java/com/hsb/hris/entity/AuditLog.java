@@ -29,6 +29,16 @@ public class AuditLog {
     @Column(name = "Change_Details", length = 1000)
     private String details;
 
+    // Who did it, recorded by the server from the login: login name, role and business center
+    @Column(name = "Login_Name", length = 50)
+    private String loginName;
+
+    @Column(name = "User_Role", length = 30)
+    private String userRole;
+
+    @Column(name = "Business_Center", length = 100)
+    private String businessCenter;
+
     public AuditLog() {
         this.timestamp = LocalDateTime.now();
     }
@@ -62,4 +72,13 @@ public class AuditLog {
 
     public String getDetails() { return details; }
     public void setDetails(String details) { this.details = details; }
+
+    public String getLoginName() { return loginName; }
+    public void setLoginName(String loginName) { this.loginName = loginName; }
+
+    public String getUserRole() { return userRole; }
+    public void setUserRole(String userRole) { this.userRole = userRole; }
+
+    public String getBusinessCenter() { return businessCenter; }
+    public void setBusinessCenter(String businessCenter) { this.businessCenter = businessCenter; }
 }

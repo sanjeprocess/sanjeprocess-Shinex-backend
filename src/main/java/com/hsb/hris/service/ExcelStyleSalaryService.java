@@ -101,6 +101,35 @@ public class ExcelStyleSalaryService {
             double otherDeductions,
             double poyaTotal
     ) {
+        return calculateRow(epfNo, employeeName, plant, year, month, dailyRate, shift1Days, shift2Days, poyaDays, statutoryDays,
+                otHours, performanceAllowance, otherAdditions, attendanceAllowance, advanceDeduction, telephoneDeduction,
+                mealDeduction, loanDeduction, otherDeductions, poyaTotal, 0.0);
+    }
+
+    /** As above; statutoryValue is statutory holiday pay (already in otherAdditions) that EPF is charged on. */
+    public static SalaryCalculation calculateRow(
+            String epfNo,
+            String employeeName,
+            String plant,
+            String year,
+            String month,
+            double dailyRate,
+            double shift1Days,
+            double shift2Days,
+            double poyaDays,
+            double statutoryDays,
+            double otHours,
+            double performanceAllowance,
+            double otherAdditions,
+            double attendanceAllowance,
+            double advanceDeduction,
+            double telephoneDeduction,
+            double mealDeduction,
+            double loanDeduction,
+            double otherDeductions,
+            double poyaTotal,
+            double statutoryValue
+    ) {
         // Col D: Shift 1 Total: =B*C (Shift1_Days * Daily_Rate)
         double shift1Total = Math.round(shift1Days * dailyRate * 100.0) / 100.0;
 
@@ -113,14 +142,14 @@ public class ExcelStyleSalaryService {
         // Col P: Over Time Total: =N*O (OT_Hours * ((Daily_Rate / 8) * 1.5))
         double hourlyRate = dailyRate > 0 ? (dailyRate / 8.0) : 0;
         double otRate = Math.round(hourlyRate * 1.5 * 100.0) / 100.0;
-        double otTotal = Math.round(otHours * otRate * 100.0) / 100.0;
+        double otTotal = OtPay.amount(otHours, otRate);   // by the minute
 
         // Col T: Gross Salary = S+R+Q+P+M+J+G+D
         double grossSalary = Math.round((shift1Total + shift2Total + poyaTotal + statutoryTotal + otTotal +
                 performanceAllowance + otherAdditions + attendanceAllowance) * 100.0) / 100.0;
 
         // Col U: EPF 8% = (D+G+J+M)/100*8
-        double epfBase = shift1Total + shift2Total + poyaTotal + statutoryTotal;
+        double epfBase = shift1Total + shift2Total + poyaTotal + statutoryTotal + statutoryValue;
         double epf8 = Math.round(epfBase * 0.08 * 100.0) / 100.0;
         double epf12 = Math.round(epfBase * 0.12 * 100.0) / 100.0;
         double etf3 = Math.round(epfBase * 0.03 * 100.0) / 100.0;
@@ -304,14 +333,23 @@ public class ExcelStyleSalaryService {
             double dayAllowanceTotal = 0;
             double employeeDayAllowance = emp != null && emp.getDayAllowance() != null ? emp.getDayAllowance() : 0;
 
+            // A statutory holiday an eligible employee worked is paid as statutory holiday pay only, not as a shift day
+            java.util.Set<java.time.LocalDate> statutoryDates = new java.util.HashSet<>();
+            if (emp != null && StatutoryHolidayService.isEligible(emp)) {
+                for (StatutoryHoliday h : monthHolidays) statutoryDates.add(h.getHolidayDate());
+            }
+
             for (Attendance a : attList) {
                 double weight = (a.getHalfDay() != null && (a.getHalfDay() == 1.0 || a.getHalfDay() == 0.5)) ? 0.5 : 1.0;
+                boolean statutoryDay = a.getDayIn() != null && statutoryDates.contains(a.getDayIn());
                 if ("Y".equalsIgnoreCase(a.getSaturdayPoya())) {
                     poyaDays += weight;
                     // The row's Sunday Poya Extra is that day's amount
                     poyaAmount += (a.getSundayPoyaExtra() != null && a.getSundayPoyaExtra() > 0) ? a.getSundayPoyaExtra() : weight * poyaFallback;
                 } else {
-                    if ("Y".equalsIgnoreCase(a.getSecondShift())) shift2Days += weight;
+                    if (statutoryDay) {
+                        // paid on the statutory holiday pay
+                    } else if ("Y".equalsIgnoreCase(a.getSecondShift())) shift2Days += weight;
                     else shift1Days += weight;
                     // Rate Value on the attendance report; Sunday Poya days do not earn it
                     dayAllowanceTotal += weight * (a.getDayAllowance() != null && a.getDayAllowance() > 0 ? a.getDayAllowance() : employeeDayAllowance);
@@ -327,6 +365,7 @@ public class ExcelStyleSalaryService {
             double attendanceAllowance = 0;
             double otherAdditions = 0;
             double statutoryPay = 0;
+            double statutoryValue = 0;   // Working / Not Working value, without the holiday OT
             double telephone = 0;
             double advance = 0;
             double uniform = 0;
@@ -370,17 +409,17 @@ public class ExcelStyleSalaryService {
 
                 // Statutory holiday pay comes from the holiday calendar; shown inside Other Ad
                 if (emp != null && !monthHolidays.isEmpty()) {
-                    statutoryPay = statutoryHolidays.computeForEmployee(emp, monthHolidays, holidayOverrides,
+                    statutoryPay = statutoryValue = statutoryHolidays.computeForEmployee(emp, monthHolidays, holidayOverrides,
                             attendanceByEpf.getOrDefault(epf, List.of())).total;
                 }
             }
 
-            // OT on a statutory holiday is paid as statutory holiday pay at (Daily Rate / 9) x 2, not as normal OT
-            double statutoryOtHours = emp == null ? 0.0
-                    : Math.min(otHours, StatutoryHolidayService.holidayOtHours(emp, monthHolidays, attList));
-            if (statutoryOtHours > 0) {
-                otHours -= statutoryOtHours;
-                statutoryPay = round2(statutoryPay + round2(statutoryOtHours * StatutoryHolidayService.holidayOtRate(dailyRate)));
+            // On a statutory holiday the day value covers 9 hours; hours after that are paid as statutory holiday pay
+            // at (Daily Rate / 9) x 2. The OT saved on those days leaves the normal OT.
+            if (emp != null) {
+                otHours = Math.max(0, otHours - Math.min(otHours, StatutoryHolidayService.holidayRowsOt(emp, monthHolidays, attList)));
+                statutoryPay = round2(statutoryPay + StatutoryHolidayService.holidayOtAmount(
+                        StatutoryHolidayService.holidayOtHours(emp, monthHolidays, attList), dailyRate));
             }
 
             SalaryCalculation calc = calculateRow(
@@ -388,7 +427,7 @@ public class ExcelStyleSalaryService {
                     dailyRate, shift1Days, shift2Days, poyaDays, 0.0, otHours,
                     performance, transport + otherAdditions + statutoryPay, attendanceAllowance,
                     advance, telephone, mealValue, loanCut, uniform + otherDeduct,
-                    Math.round(poyaAmount * 100.0) / 100.0
+                    Math.round(poyaAmount * 100.0) / 100.0, statutoryValue
             );
             calc.setBusinessCenter(businessCenter);
 
@@ -410,14 +449,14 @@ public class ExcelStyleSalaryService {
             row.poyaRate = poyaDays > 0 ? round2(poyaAmount / poyaDays) : round2(dailyRate * 1.5);
             row.otHours = otHours;
             row.otRate = round2(dailyRate / 8.0 * 1.5);
-            row.otTotal = round2(otHours * row.otRate);
+            row.otTotal = OtPay.amount(otHours, row.otRate);
             row.performanceAllowance = round2(performance);
             row.transportAllowance = transport;
             row.attendanceAllowance = attendanceAllowance;
             row.otherAdditions = round2(otherAdditions + statutoryPay);
             row.statutoryHolidayPay = statutoryPay;
             row.grossSalary = calc.getGrossSalary();
-            row.epfBase = round2(row.shift1Total + row.shift2Total + row.poyaTotal);
+            row.epfBase = round2(row.shift1Total + row.shift2Total + row.poyaTotal + statutoryValue);
             row.epf8 = calc.getEpf8();
             row.epf12 = calc.getEpf12();
             row.etf3 = calc.getEtf3();
@@ -447,6 +486,12 @@ public class ExcelStyleSalaryService {
     private static final int TYPE_TELEPHONE = 2;
     private static final int TYPE_UNIFORM = 3;
     private static final int TYPE_LOAN = 4;
+
+    /** True when a deduction transaction goes to the salary sheet Uniform column; the pay sheet uses the same rule. */
+    public static boolean isUniformTransaction(DeductionTransaction dt, Map<String, DeductionMaster> masters) {
+        DeductionMaster master = dt.getDidCode() == null ? null : masters.get(dt.getDidCode().trim().toUpperCase());
+        return deductionType(dt.getDidCode(), dt.getDeductionName(), master, dt.getLoan(), dt.getUniform()) == TYPE_UNIFORM;
+    }
 
     // Deduction codes can be plain numbers ("05"), so the master name and flags decide the column
     private static int deductionType(String code, String name, DeductionMaster master, Boolean loanFlag, Boolean uniformFlag) {

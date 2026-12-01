@@ -299,7 +299,8 @@ class SalarySheetTest {
 
         assertEquals(3000.0, sheet.get(0).otherAdditions);
         assertEquals(0.0, sheet.get(1).otherAdditions);
-        assertEquals(840.0, sheet.get(0).epfBase);  // not part of the EPF amount
+        assertEquals(3840.0, sheet.get(0).epfBase); // 840 + the 3,000 holiday value: EPF is charged on it
+        assertEquals(307.2, sheet.get(0).epf8);
     }
     @Test
     void otOnAStatutoryHolidayIsPaidAtDailyRateOverNineTimesTwo() {
@@ -315,9 +316,10 @@ class SalarySheetTest {
 
         assertEquals(2.0, r.otHours);                   // only the normal day's OT
         assertEquals(315.0, r.otTotal);                 // 2 x 840 / 8 x 1.5
-        assertEquals(3373.34, r.statutoryHolidayPay);   // 3,000 + 2 x (93.33 x 2 = 186.67)
-        assertEquals(3373.34, r.otherAdditions);
-        assertEquals(1680.0, r.epfBase);
+        assertEquals(3373.33, r.statutoryHolidayPay);   // 3,000 + 2 x 840 / 9 x 2 = 373.33
+        assertEquals(3373.33, r.otherAdditions);
+        assertEquals(1.0, r.shift1Days);                // the worked holiday is not also a shift day
+        assertEquals(3840.0, r.epfBase);                // 840 + holiday value 3,000; the holiday OT is not in it
     }
 
     @Test
@@ -335,5 +337,22 @@ class SalarySheetTest {
         assertEquals(2.0, r.otHours);
         assertEquals(315.0, r.otTotal);
         assertEquals(0.0, r.statutoryHolidayPay);
+    }
+
+    @Test
+    void holidayOtIsTheHoursAfterNineOnTheSalarySheetToo() {
+        worked("P01", 25, 1, false, false, null, 6.5);
+        rows.get(0).setTotalWorkingHours(15.0);
+        StatutoryHoliday holiday = new StatutoryHoliday();
+        holiday.setHolidayDate(LocalDate.of(2024, 12, 25));
+        when(statutory.holidaysForMonth("2024", "12")).thenReturn(List.of(holiday));
+        StatutoryHolidayService.EmployeePay pay = new StatutoryHolidayService.EmployeePay();
+        pay.total = 100;
+        when(statutory.computeForEmployee(any(Employee.class), anyList(), anyMap(), anyList())).thenReturn(pay);
+
+        SalarySheetRow r = sheet().get(0);
+
+        assertEquals(0.0, r.otHours);
+        assertEquals(1220.0, r.statutoryHolidayPay);    // 100 + 6 x 840 / 9 x 2 = 1,120
     }
 }

@@ -7,6 +7,7 @@ import com.hsb.hris.security.BusinessCenterScope;
 import com.hsb.hris.service.transaction.StatutoryHolidayService;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -24,13 +25,16 @@ public class MonthlySummaryController {
     private final PlantRepository plantRepo;
     private final SectionRepository sectionRepo;
     private final StatutoryHolidayService statutoryHolidays;
+    private final DeductionTransactionRepository deductionTransactions;
 
     public MonthlySummaryController(EmployeeRepository employees, TAdditionRepository additions,
                                     TDeductionRepository deductions, TLoanRepository loans,
                                     AttendanceSummaryRepository summaries, AdditionMasterRepository additionMasters,
                                     DeductionMasterRepository deductionMasters, AttendanceRepository attendanceRepo,
                                     PlantRepository plantRepo, SectionRepository sectionRepo,
-                                    StatutoryHolidayService statutoryHolidays) {
+                                    StatutoryHolidayService statutoryHolidays,
+                                    DeductionTransactionRepository deductionTransactions) {
+        this.deductionTransactions = deductionTransactions;
         this.employees = employees; this.additions = additions; this.deductions = deductions;
         this.loans = loans; this.summaries = summaries; this.additionMasters = additionMasters;
         this.deductionMasters = deductionMasters; this.attendanceRepo = attendanceRepo;
@@ -126,20 +130,30 @@ public class MonthlySummaryController {
         double attSpecialDays = 0;
         double attNightDays = 0;
         double attNightNormalDays = 0;
+        double attDayOffDays = 0;
         double attOtHours = 0;
         double attDayAllowance = 0;
         double attNightAllowance = 0;
         double attPoyaRowExtra = 0;
         double attPoyaDaysNoExtra = 0;
         double attMealValue = 0;
+        // A statutory holiday an eligible employee worked is paid on the statutory holiday line only, not as a normal day
+        Set<LocalDate> statutoryDates = new HashSet<>();
+        if (StatutoryHolidayService.isEligible(employee) && monthlyAttList != null && !monthlyAttList.isEmpty()) {
+            for (StatutoryHoliday h : statutoryHolidays.holidaysForMonth(yr, mo)) statutoryDates.add(h.getHolidayDate());
+        }
+        double attStatutoryDays = 0;
 
         for (Attendance a : monthlyAttList) {
+            boolean statutoryDay = a.getDayIn() != null && statutoryDates.contains(a.getDayIn());
             double dayWeight = (a.getHalfDay() != null && (a.getHalfDay() == 1.0 || a.getHalfDay() == 0.5)) ? 0.5 : 1.0;
             attDaysCome += dayWeight;
             if ("Y".equalsIgnoreCase(a.getSaturdayPoya())) {
                 attPoyaDays += dayWeight;
                 if (a.getSundayPoyaExtra() != null && a.getSundayPoyaExtra() > 0) attPoyaRowExtra += a.getSundayPoyaExtra();
                 else attPoyaDaysNoExtra += dayWeight;
+            } else if (statutoryDay) {
+                attStatutoryDays += dayWeight;
             } else if ("Y".equalsIgnoreCase(a.getSpecialDay())) {
                 attSpecialDays += dayWeight;
             } else {
@@ -149,12 +163,14 @@ public class MonthlySummaryController {
             if ("Y".equalsIgnoreCase(a.getNightShift()) || "Y".equalsIgnoreCase(a.getFullNight())) {
                 attNightDays += dayWeight;
                 // Night shift days paid as normal days; the pay sheet shows them on the Night line
-                if (!"Y".equalsIgnoreCase(a.getSaturdayPoya())) attNightNormalDays += dayWeight;
+                if (!"Y".equalsIgnoreCase(a.getSaturdayPoya()) && !"Y".equalsIgnoreCase(a.getDayOff()) && !statutoryDay) attNightNormalDays += dayWeight;
                 if (a.getNightAllowance() != null && a.getNightAllowance() > 0) {
                     attNightAllowance += a.getNightAllowance();
                 }
             }
 
+            // Day off days are paid as normal days at the basic day rate; the pay sheet shows them on the Day Off line
+            if ("Y".equalsIgnoreCase(a.getDayOff()) && !"Y".equalsIgnoreCase(a.getSaturdayPoya()) && !statutoryDay) attDayOffDays += dayWeight;
             if (a.getTotalOt() != null && a.getTotalOt() > 0) attOtHours += a.getTotalOt();
             if (a.getDayAllowance() != null && a.getDayAllowance() > 0) attDayAllowance += a.getDayAllowance();
             if (a.getTotalMealValue() != null && a.getTotalMealValue() > 0) attMealValue += a.getTotalMealValue();
@@ -189,7 +205,7 @@ public class MonthlySummaryController {
 
         // Day Type Rates & Amounts (Daily rate: basicSalary is the per-day rate)
         // Sunday Poya days are paid on their own line, never also as normal days
-        double normalDays = attNormalDays + attSpecialDays > 0 ? attNormalDays + attSpecialDays : Math.max(0, workingDays - attPoyaDays);
+        double normalDays = attNormalDays + attSpecialDays > 0 ? attNormalDays + attSpecialDays : Math.max(0, workingDays - attPoyaDays - attStatutoryDays);
         double normalRate = basicSalary > 0 ? basicSalary : 0;
         double normalAmount = Math.round(normalDays * normalRate * 100.0) / 100.0;
 
@@ -219,18 +235,19 @@ public class MonthlySummaryController {
             }
         }
 
-        // OT on a statutory holiday is paid on the statutory holiday line, not as normal OT
-        double statutoryOtHours = monthlyAttList == null || monthlyAttList.isEmpty() ? 0.0
-                : Math.min(otHours, StatutoryHolidayService.holidayOtHours(employee, statutoryHolidays.holidaysForMonth(yr, mo), monthlyAttList));
+        // On a statutory holiday the day value covers 9 hours; hours after that are holiday OT at (Daily Rate / 9) x 2,
+        // paid on the statutory holiday line. The OT saved on those days leaves the normal OT.
+        List<StatutoryHoliday> monthHolidays = monthlyAttList == null || monthlyAttList.isEmpty() ? List.of() : statutoryHolidays.holidaysForMonth(yr, mo);
+        double statutoryOtHours = StatutoryHolidayService.holidayOtHours(employee, monthHolidays, monthlyAttList);
         double statutoryOtRate = StatutoryHolidayService.holidayOtRate(normalRate);
-        double statutoryOtAmount = Math.round(statutoryOtHours * statutoryOtRate * 100.0) / 100.0;
-        otHours = otHours - statutoryOtHours;
+        double statutoryOtAmount = StatutoryHolidayService.holidayOtAmount(statutoryOtHours, normalRate);
+        otHours = Math.max(0, otHours - Math.min(otHours, StatutoryHolidayService.holidayRowsOt(employee, monthHolidays, monthlyAttList)));
 
         // For a normal 8-hour working day, OT is paid at 1.5 times the hourly rate:
         double hourlyRate = normalRate > 0 ? (normalRate / 8.0) : 0;
         double otRate1_5 = Math.round(hourlyRate * 1.5 * 100.0) / 100.0;
         if (otHours > 0 && normalRate > 0) {
-            otAmount = Math.round(otHours * otRate1_5 * 100.0) / 100.0;
+            otAmount = com.hsb.hris.service.OtPay.amount(otHours, otRate1_5);   // by the minute
         } else {
             otAmount = 0.0;
         }
@@ -270,7 +287,8 @@ public class MonthlySummaryController {
 
         // EPF 8%
         // As on the salary sheet: EPF is charged on normal and Sunday Poya pay
-        double epfBase = normalAmount + poyaAmount + epfQualifyingAdditions;
+        // Statutory holiday Working / Not Working value is pay for the day, so EPF is charged on it; holiday OT is not
+        double epfBase = normalAmount + poyaAmount + epfQualifyingAdditions + statutoryPay.total;
         double epf8 = Math.round(epfBase * 0.08 * 100.0) / 100.0;
         double epf12 = Math.round(epfBase * 0.12 * 100.0) / 100.0;
         double etf3 = Math.round(epfBase * 0.03 * 100.0) / 100.0;
@@ -296,8 +314,11 @@ public class MonthlySummaryController {
             else otherDeductions += amt;
         }
 
+        // Uniform: this month's cut from Deduction Transactions, the same amount as the salary sheet Uniform column
+        double uniformDeduction = uniformCut(epf, yr, mo);
+
         double totalDeductions = Math.round((epf8 + advanceDeduction + telephoneDeduction + mealDeduction +
-                absentDeduction + loanDeduction + deathDonation + otherDeductions) * 100.0) / 100.0;
+                absentDeduction + loanDeduction + deathDonation + otherDeductions + uniformDeduction) * 100.0) / 100.0;
 
         if (attendance != null && attendance.getTotalDeduction() != null && attendance.getTotalDeduction() > 0) {
             totalDeductions = attendance.getTotalDeduction();
@@ -320,6 +341,8 @@ public class MonthlySummaryController {
         result.put("nightAmount", nightAmount);
         result.put("nightAllowance", nightAmount);
         result.put("nightNormalDays", Math.min(attNightNormalDays, normalDays));
+        result.put("dayOffDays", Math.min(attDayOffDays, normalDays));
+        result.put("statutoryWorkedDays", attStatutoryDays);
         result.put("poyaDayExtra", poyaAmount);
         result.put("overtimeHours", otHours);
         result.put("overtimeRate", otRate1_5);
@@ -327,6 +350,7 @@ public class MonthlySummaryController {
         result.put("dayAllowance", dayAllowance);
         result.put("statutoryHolidayAmount", statutoryHolidayAmount);
         result.put("statutoryOtHours", statutoryOtHours);
+        result.put("totalOtHours", otHours + statutoryOtHours);
         result.put("statutoryOtRate", statutoryOtRate);
         result.put("statutoryOtAmount", statutoryOtAmount);
         result.put("totalAdditions", totalAdditions);
@@ -339,6 +363,7 @@ public class MonthlySummaryController {
         result.put("absentDeduction", absentDeduction);
         result.put("loanDeduction", loanDeduction);
         result.put("deathDonation", deathDonation);
+        result.put("uniformDeduction", uniformDeduction);
         result.put("totalDeductions", totalDeductions);
         result.put("netSalary", netSalary);
 
@@ -426,7 +451,7 @@ public class MonthlySummaryController {
             }
             double hrRate = basicSal > 0 ? (basicSal / 8.0) : 0.0;
             double otRate = Math.round(hrRate * 1.5 * 100.0) / 100.0;
-            double otTotal = Math.round(empOt * otRate * 100.0) / 100.0;
+            double otTotal = com.hsb.hris.service.OtPay.amount(empOt, otRate);
             summary.setNormalShift(empPresentDays);
             summary.setOt1Hours(empOt);
             summary.setOt1Rate(otRate);
@@ -446,6 +471,24 @@ public class MonthlySummaryController {
         resp.put("year", yr);
         resp.put("month", mo);
         return resp;
+    }
+
+    // Active uniform deduction transactions of the employee whose Start - End covers the month
+    private double uniformCut(String epf, String yr, String mo) {
+        LocalDate monthStart = LocalDate.of(Integer.parseInt(yr), Integer.parseInt(mo), 1);
+        LocalDate monthEnd = monthStart.withDayOfMonth(monthStart.lengthOfMonth());
+        Map<String, DeductionMaster> masters = new HashMap<>();
+        for (DeductionMaster m : deductionMasters.findAll()) {
+            if (m.getDudCode() != null) masters.putIfAbsent(m.getDudCode().trim().toUpperCase(), m);
+        }
+        double total = 0;
+        for (DeductionTransaction dt : deductionTransactions.findAll()) {
+            if (dt.getEpfNo() == null || !epf.equalsIgnoreCase(dt.getEpfNo().trim()) || dt.getMonthlyCut() == null) continue;
+            if (dt.getStatus() == null || !"ACTIVE".equalsIgnoreCase(dt.getStatus().trim())) continue;
+            if ((dt.getStartDate() != null && dt.getStartDate().isAfter(monthEnd)) || (dt.getEndDate() != null && dt.getEndDate().isBefore(monthStart))) continue;
+            if (com.hsb.hris.service.ExcelStyleSalaryService.isUniformTransaction(dt, masters)) total += dt.getMonthlyCut().doubleValue();
+        }
+        return Math.round(total * 100.0) / 100.0;
     }
 
     private double value(Double number) { return number == null ? 0d : number; }

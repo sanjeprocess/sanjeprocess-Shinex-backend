@@ -167,7 +167,13 @@ public class BusinessCenterScope {
     public static boolean isVisible(Object record) {
         if (!isRestricted() || record == null) return true;
         if (record instanceof BusinessCenter center) return allows(center.getCompanyId());
-        if (record instanceof AuditLog log) return sameCenterUsers().contains(String.valueOf(log.getPerformedBy()).trim().toUpperCase(Locale.ROOT));
+        if (record instanceof AuditLog log) {
+            // An admin reviews the actions of their own business center; older entries only name the user
+            if (log.getBusinessCenter() != null && !log.getBusinessCenter().isBlank() && allows(log.getBusinessCenter())) return true;
+            Set<String> centerUsers = sameCenterUsers();
+            return (log.getLoginName() != null && centerUsers.contains(log.getLoginName().trim().toUpperCase(Locale.ROOT)))
+                    || centerUsers.contains(String.valueOf(log.getPerformedBy()).trim().toUpperCase(Locale.ROOT));
+        }
 
         Object center = read(record, "businessCenter");
         Object epf = read(record, "epfNo");

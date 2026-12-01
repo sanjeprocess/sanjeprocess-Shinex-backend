@@ -90,6 +90,10 @@ public class Attendance {
     @Column(name = "Special_Day", length = 1)
     private String specialDay;
 
+    // Day off ticked on the attendance day: paid at the basic day rate on its own pay sheet line
+    @Column(name = "Day_Off", length = 1)
+    private String dayOff;
+
     @Column(name = "Late_Allow_No", length = 11)
     private String lateAllowNo;
 
@@ -188,6 +192,8 @@ public class Attendance {
     public void setSaturdayPoya(String saturdayPoya) { this.saturdayPoya = saturdayPoya; }
     public String getSpecialDay() { return specialDay; }
     public void setSpecialDay(String specialDay) { this.specialDay = specialDay; }
+    public String getDayOff() { return dayOff; }
+    public void setDayOff(String dayOff) { this.dayOff = dayOff; }
     public String getLateAllowNo() { return lateAllowNo; }
     public void setLateAllowNo(String lateAllowNo) { this.lateAllowNo = lateAllowNo; }
     public String getDayShift() { return dayShift; }

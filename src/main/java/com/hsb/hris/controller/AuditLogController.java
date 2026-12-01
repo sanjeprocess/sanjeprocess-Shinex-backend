@@ -40,6 +40,16 @@ public class AuditLogController {
         if (log.getPerformedBy() == null || log.getPerformedBy().isBlank()) {
             log.setPerformedBy("System Admin");
         }
+        // The signed-in user and center come from the login, not from what the browser sent
+        org.springframework.security.core.Authentication auth =
+                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getName() != null && !"anonymousUser".equals(auth.getName())) {
+            log.setLoginName(auth.getName());
+            log.setUserRole(auth.getAuthorities().stream().map(a -> a.getAuthority())
+                    .filter(a -> a.startsWith("ROLE_")).map(a -> a.substring(5)).findFirst().orElse(null));
+        }
+        String restricted = com.hsb.hris.security.BusinessCenterScope.restrictedCode();
+        if (restricted != null) log.setBusinessCenter(restricted);
 
         try {
             AuditLog saved = repo.save(log);

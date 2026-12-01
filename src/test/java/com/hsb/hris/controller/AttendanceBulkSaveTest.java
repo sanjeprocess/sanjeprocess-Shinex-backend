@@ -58,15 +58,18 @@ class AttendanceBulkSaveTest {
                 .thenReturn(List.of(saved));
         when(attendance.save(any(Attendance.class))).thenAnswer(inv -> inv.getArgument(0));
 
+        Attendance dayOff = row("e73", "2026-10-02", 3.5);
+        dayOff.setDayOff("Y");
         Map<String, Object> result = (Map<String, Object>) controller.bulkSave(new ArrayList<>(List.of(
                 row("E73", "2026-10-01", 2.0),
-                row("e73", "2026-10-02", 3.5),
+                dayOff,
                 row("E74", "2026-10-01", 0)))).getBody();
 
         assertEquals(2, result.get("inserted"));
         assertEquals(1, result.get("updated"));
         assertEquals(0, result.get("failed"));
         assertEquals(3.5, saved.getTotalOt());              // the saved row took the new values
+        assertEquals("Y", saved.getDayOff());
         assertEquals("130013", saved.getPlantCode());        // plant from the employee master, code only
         verify(entityManager, times(2)).persist(any(Attendance.class));
         verify(attendance, times(1)).save(saved);

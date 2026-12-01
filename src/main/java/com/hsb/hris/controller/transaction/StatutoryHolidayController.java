@@ -3,7 +3,9 @@ package com.hsb.hris.controller.transaction;
 import com.hsb.hris.entity.Attendance;
 import com.hsb.hris.entity.Employee;
 import com.hsb.hris.entity.StatutoryHoliday;
+import com.hsb.hris.entity.Section;
 import com.hsb.hris.repository.AttendanceRepository;
+import com.hsb.hris.repository.SectionRepository;
 import com.hsb.hris.service.master.EmployeeService;
 import com.hsb.hris.service.transaction.StatutoryHolidayService;
 import com.hsb.hris.service.transaction.StatutoryHolidayService.EmployeePay;
@@ -21,13 +23,14 @@ public class StatutoryHolidayController {
     private final StatutoryHolidayService service;
     private final EmployeeService employees;
     private final AttendanceRepository attendanceRepo;
+    private final SectionRepository sections;
 
     public StatutoryHolidayController(StatutoryHolidayService service, EmployeeService employees,
-                                      AttendanceRepository attendanceRepo) {
-        this.service = service; this.employees = employees; this.attendanceRepo = attendanceRepo;
+                                      AttendanceRepository attendanceRepo, SectionRepository sections) {
+        this.service = service; this.employees = employees; this.attendanceRepo = attendanceRepo; this.sections = sections;
     }
 
-    /** Holidays of the month plus every employee's Working / Not Working status and pay. */
+    /** Holidays of the month plus every employee's Working / Not Working status (from attendance), holiday OT and pay. */
     @GetMapping
     public Map<String, Object> month(@RequestParam String year, @RequestParam String month,
                                      @RequestParam(value = "businessCenter", required = false) String businessCenter) {
@@ -45,10 +48,31 @@ public class StatutoryHolidayController {
                     ? employees.findAll() : employees.findByBusinessCenter(bc);
             Map<String, String> overrides = service.overridesForMonth(yr, mo);
             List<Attendance> monthAttendance = attendanceRepo.findByAttYearAndAttMonth(yr, mo);
+            Map<String, List<Attendance>> attendanceByEpf = new HashMap<>();
+            for (Attendance a : monthAttendance) {
+                if (a.getEpfNo() != null) attendanceByEpf.computeIfAbsent(a.getEpfNo().trim().toUpperCase(), k -> new ArrayList<>()).add(a);
+            }
+            List<Section> sectionList = sections.findAll();
 
             for (Employee e : empList) {
                 if (e.getEpfNo() == null || e.getEpfNo().isBlank()) continue;
                 EmployeePay pay = service.computeForEmployee(e, monthHolidays, overrides, monthAttendance);
+                // Holiday OT the same way as the pay sheet: hours after 9 at (Daily Rate / 9) x 2
+                List<Attendance> own = attendanceByEpf.getOrDefault(e.getEpfNo().trim().toUpperCase(), List.of());
+                double dayRate = dayRate(e, sectionList);
+                double otHours = StatutoryHolidayService.holidayOtHours(e, monthHolidays, own);
+                double otAmount = StatutoryHolidayService.holidayOtAmount(otHours, dayRate);
+                for (StatutoryHolidayService.HolidayLine line : pay.lines) {
+                    double worked = 0, lineOt = 0;
+                    for (Attendance a : own) {
+                        if (!line.date.equals(a.getDayIn())) continue;
+                        worked += a.getTotalWorkingHours() == null ? 0 : a.getTotalWorkingHours();
+                        lineOt += StatutoryHolidayService.holidayRowOtHours(a);
+                    }
+                    line.workedHours = worked;
+                    line.otHours = pay.eligible ? lineOt : 0;
+                    line.otAmount = pay.eligible ? StatutoryHolidayService.holidayOtAmount(lineOt, dayRate) : 0;
+                }
                 Map<String, Object> row = new LinkedHashMap<>();
                 row.put("epfNo", pay.epfNo);
                 row.put("employeeName", ((e.getFirstName() == null ? "" : e.getFirstName()) + " " +
@@ -56,6 +80,10 @@ public class StatutoryHolidayController {
                 row.put("plantCode", e.getPlantCode());
                 row.put("eligible", pay.eligible);
                 row.put("total", pay.total);
+                row.put("dayRate", dayRate);
+                row.put("otHours", otHours);
+                row.put("otAmount", otAmount);
+                row.put("payTotal", Math.round((pay.total + otAmount) * 100.0) / 100.0);
                 row.put("lines", pay.lines);
                 rows.add(row);
             }
@@ -91,6 +119,19 @@ public class StatutoryHolidayController {
         String status = body.get("status") == null ? "" : body.get("status").trim().toUpperCase();
         service.setStatus(d, epf, status);
         return ResponseEntity.ok(Map.of("holidayDate", d.toString(), "epfNo", epf.trim(), "status", status));
+    }
+
+    // Day rate as on the pay sheet: the section basic salary when set, otherwise the employee basic salary
+    private static double dayRate(Employee e, List<Section> sectionList) {
+        double rate = e.getBasicSalary() == null ? 0 : e.getBasicSalary();
+        String code = e.getSectionCode() == null ? "" : e.getSectionCode().trim();
+        if (code.isEmpty()) return rate;
+        for (Section s : sectionList) {
+            boolean match = (s.getSectionCode() != null && s.getSectionCode().trim().equalsIgnoreCase(code))
+                    || (s.getSectionName() != null && s.getSectionName().trim().equalsIgnoreCase(code));
+            if (match) return s.getBasicSalary() != null && s.getBasicSalary() > 0 ? s.getBasicSalary() : rate;
+        }
+        return rate;
     }
 
     private LocalDate parseDate(String value) {

@@ -58,15 +58,15 @@ class StatutoryHolidayServiceTest {
     }
 
     @Test
-    void manualSelectionOverridesAttendance() {
+    void attendanceDecidesEvenWhenASelectionWasSavedEarlier() {
         EmployeePay pay = service.computeForEmployee(employee("E1", true), october,
                 Map.of("2026-10-07|E1", "W", "2026-10-21|E1", "N"),
                 List.of(attended("E1", "2026-10-21")));
 
         assertEquals(3000.0, pay.total);
-        assertEquals("W", pay.lines.get(0).status);
-        assertEquals("MANUAL", pay.lines.get(0).source);
-        assertEquals("N", pay.lines.get(1).status);
+        assertEquals("N", pay.lines.get(0).status);          // no attendance on 2026-10-07
+        assertEquals("ATTENDANCE", pay.lines.get(0).source);
+        assertEquals("W", pay.lines.get(1).status);          // attended on 2026-10-21
     }
 
     @Test

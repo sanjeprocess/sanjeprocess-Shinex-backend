@@ -26,6 +26,11 @@ public class ShiftSettingsSchema {
         addColumn("TBL_M_Customer", "Count_From_Shift_Start", "BIT NULL");
         addColumn("TBL_M_Customer", "Max_Hours_Cap", "DECIMAL(5,2) NULL");
         addColumn("TBL_T_Attendance", "Min_Work_Hours", "FLOAT NULL");
+        addColumn("TBL_T_Attendance", "Day_Off", "NCHAR(1) NULL");
+        createAuditTable();
+        addColumn("TBL_Audit_Log", "Login_Name", "NVARCHAR(50) NULL");
+        addColumn("TBL_Audit_Log", "User_Role", "NVARCHAR(30) NULL");
+        addColumn("TBL_Audit_Log", "Business_Center", "NVARCHAR(100) NULL");
         addColumn("TBL_M_Customer", "Business_Center", "NVARCHAR(100) NULL");
         fillEmptyBusinessCenters();
     }
@@ -50,6 +55,17 @@ public class ShiftSettingsSchema {
             } catch (Exception ex) {
                 log.warn("Filling empty business centers failed: {}", ex.getMessage());
             }
+        }
+    }
+
+    // The system audit trail table, for databases that never had it
+    private void createAuditTable() {
+        try {
+            jdbc.execute("IF OBJECT_ID(N'dbo.TBL_Audit_Log', N'U') IS NULL CREATE TABLE dbo.TBL_Audit_Log (" +
+                    "id BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY, Timestamp DATETIME2 NOT NULL, Performed_By NVARCHAR(100) NULL, " +
+                    "Action_Type NVARCHAR(20) NULL, Module_Name NVARCHAR(50) NULL, Entity_ID NVARCHAR(50) NULL, Change_Details NVARCHAR(1000) NULL)");
+        } catch (Exception ex) {
+            log.warn("Creating TBL_Audit_Log failed: {}", ex.getMessage());
         }
     }
 
