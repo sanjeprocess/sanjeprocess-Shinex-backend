@@ -95,6 +95,10 @@ public class Employee {
     @Column(name = "Statutory_Holiday_Eligible")
     private Boolean statutoryHolidayEligible;
 
+    // Branch code shown beside the EPF number (e.g. 91); kept out of the EPF number itself
+    @Column(name = "Emp_Code", length = 10)
+    private String empCode;
+
     public String getEpfNo() { return epfNo; }
     public void setEpfNo(String epfNo) { this.epfNo = epfNo; }
     public String getNicNo() { return nicNo; }
@@ -153,4 +157,6 @@ public class Employee {
     public void setPhotoUrl(String photoUrl) { this.photoUrl = photoUrl; }
     public Boolean getStatutoryHolidayEligible() { return statutoryHolidayEligible; }
     public void setStatutoryHolidayEligible(Boolean statutoryHolidayEligible) { this.statutoryHolidayEligible = statutoryHolidayEligible; }
+    public String getEmpCode() { return empCode; }
+    public void setEmpCode(String empCode) { this.empCode = empCode; }
 }

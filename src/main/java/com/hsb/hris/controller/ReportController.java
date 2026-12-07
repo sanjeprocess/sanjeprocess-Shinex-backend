@@ -9,6 +9,7 @@ import com.hsb.hris.entity.Plant;
 import com.hsb.hris.entity.SalaryCalculation;
 import com.hsb.hris.entity.TDeduction;
 import com.hsb.hris.repository.AttendanceRepository;
+import com.hsb.hris.security.BusinessCenterScope;
 import com.hsb.hris.repository.BusinessCenterRepository;
 import com.hsb.hris.repository.DeductionMasterRepository;
 import com.hsb.hris.repository.DeductionTransactionRepository;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -78,6 +80,23 @@ public class ReportController {
                 .filter(row -> year.trim().equals(trim(row.getAttYear())))
                 .filter(row -> cleanMonth.equals(trim(row.getAttMonth())))
                 .filter(row -> matches(row.getPlantCode() == null || row.getPlantCode().isBlank() ? row.getCustomerCode() : row.getPlantCode(), plant))
+                .toList();
+    }
+
+    /**
+     * One employee's attendance for the month, every plant they worked at, in date order.
+     */
+    @GetMapping("/attendance-employee")
+    public List<Attendance> attendanceEmployee(
+            @RequestParam String epfNo,
+            @RequestParam String year,
+            @RequestParam String month) {
+        BusinessCenterScope.assertEmployee(epfNo);
+        String cleanMonth = normalizeMonth(month);
+        String epf = epfNo.trim();
+        return attendanceRepository.findByAttYearAndAttMonth(year.trim(), cleanMonth).stream()
+                .filter(row -> epf.equalsIgnoreCase(trim(row.getEpfNo())))
+                .sorted(java.util.Comparator.comparing((Attendance row) -> row.getDayIn() == null ? LocalDate.MIN : row.getDayIn()))
                 .toList();
     }
 
@@ -389,6 +408,69 @@ public class ReportController {
                         .comparing((Map<String, Object> r) -> String.valueOf(r.get("epfNo")).length())
                         .thenComparing(r -> String.valueOf(r.get("epfNo"))))
                 .toList();
+    }
+
+    /**
+     * ETF Form II: one line per member for the period (From year/month to To year/month, at most 12 months).
+     * Contribution is the ETF 3% of the salary sheet (charged on the same earnings as EPF), added up over the months.
+     * Initials and surname come from the employee master; the member number is the number in the EPF No.
+     */
+    @GetMapping("/etf-form-ii")
+    public List<Map<String, Object>> etfFormII(
+            @RequestParam String businessCenter,
+            @RequestParam String fromYear,
+            @RequestParam String fromMonth,
+            @RequestParam String toYear,
+            @RequestParam String toMonth) {
+        java.time.YearMonth from = java.time.YearMonth.of(Integer.parseInt(fromYear.trim()), Integer.parseInt(fromMonth.trim()));
+        java.time.YearMonth to = java.time.YearMonth.of(Integer.parseInt(toYear.trim()), Integer.parseInt(toMonth.trim()));
+        if (to.isBefore(from)) { java.time.YearMonth t = from; from = to; to = t; }
+        if (from.plusMonths(11).isBefore(to)) to = from.plusMonths(11);
+
+        Map<String, Employee> employees = new HashMap<>();
+        for (Employee e : employeeRepository.findAll()) {
+            if (e.getEpfNo() != null) employees.putIfAbsent(e.getEpfNo().trim().toUpperCase(), e);
+        }
+        Map<String, Map<String, Object>> byMember = new LinkedHashMap<>();
+        for (java.time.YearMonth ym = from; !ym.isAfter(to); ym = ym.plusMonths(1)) {
+            for (SalarySheetRow row : salaryService.buildSalarySheet(String.valueOf(ym.getYear()), String.format("%02d", ym.getMonthValue()), null, businessCenter)) {
+                if (row.etf3 <= 0 && row.epfBase <= 0) continue;
+                String key = row.epfNo.trim().toUpperCase();
+                Employee emp = employees.get(key);
+                Map<String, Object> line = byMember.computeIfAbsent(key, k -> {
+                    Map<String, Object> r = new LinkedHashMap<>();
+                    r.put("epfNo", row.epfNo.trim());
+                    r.put("memberNumber", etfMemberNumber(row.epfNo));
+                    r.put("initials", emp != null && emp.getFirstName() != null ? emp.getFirstName().trim() : "");
+                    r.put("surname", emp != null && emp.getLastName() != null ? emp.getLastName().trim() : row.employeeName);
+                    r.put("nicNo", emp != null && emp.getNicNo() != null ? emp.getNicNo().trim() : row.nicNo);
+                    r.put("earning", 0.0);
+                    r.put("contribution", 0.0);
+                    r.put("businessCenter", row.businessCenter);
+                    return r;
+                });
+                line.put("earning", Math.round(((Double) line.get("earning") + row.epfBase) * 100.0) / 100.0);
+                line.put("contribution", Math.round(((Double) line.get("contribution") + row.etf3) * 100.0) / 100.0);
+            }
+        }
+        return byMember.values().stream()
+                .filter(r -> (Double) r.get("contribution") > 0)
+                .sorted(java.util.Comparator.comparingLong((Map<String, Object> r) -> (Long) r.get("memberNumber"))
+                        .thenComparing(r -> String.valueOf(r.get("epfNo"))))
+                .toList();
+    }
+
+    // The number in an EPF No: E1012 -> 1012, 91EPF004 -> 4, EPF005 -> 5 (no number -> very large, sorts last)
+    static long etfMemberNumber(String epfNo) {
+        String v = epfNo == null ? "" : epfNo.trim().toUpperCase();
+        String digits = v.startsWith("91EPF") ? v.substring(5) : v.startsWith("EPF") ? v.substring(3) : v;
+        digits = digits.replaceAll("\\D", "");
+        if (digits.isEmpty()) return Long.MAX_VALUE;
+        try {
+            return Long.parseLong(digits);
+        } catch (NumberFormatException ex) {
+            return Long.MAX_VALUE;
+        }
     }
 
     @FunctionalInterface

@@ -1,6 +1,8 @@
 package com.hsb.hris.security;
 
+import com.hsb.hris.entity.AdditionMaster;
 import com.hsb.hris.entity.AuditLog;
+import com.hsb.hris.entity.DeductionMaster;
 import com.hsb.hris.entity.BusinessCenter;
 import com.hsb.hris.entity.Employee;
 import com.hsb.hris.entity.LoginUser;
@@ -151,6 +153,18 @@ public class BusinessCenterScope {
         if (record != null && !isVisible(record)) throw forbidden();
     }
 
+    /**
+     * Whether a locked user may change or delete a record: it must be visible, and addition / deduction
+     * types shared by every center (no center of their own) are changed only by an unrestricted user.
+     */
+    public static void assertWritable(Object record) {
+        assertVisible(record);
+        if (record != null && isRestricted() && (record instanceof AdditionMaster || record instanceof DeductionMaster)) {
+            Object center = read(record, "businessCenter");
+            if (isMissing(center) || center == null || String.valueOf(center).isBlank()) throw forbidden();
+        }
+    }
+
     /** For actions only a super admin may take, such as creating a business center. */
     public static void assertNotRestricted() {
         if (isRestricted()) throw forbidden();
@@ -184,6 +198,8 @@ public class BusinessCenterScope {
         boolean hasCenter = !centerText.isEmpty() && !"ALL".equalsIgnoreCase(centerText);
 
         if (hasCenter && allows(centerText)) return true;
+        // Addition and deduction types with no center are shared by every center
+        if (!hasCenter && (record instanceof AdditionMaster || record instanceof DeductionMaster)) return true;
         if (hasEpf) {
             Boolean known = employeeCenters().get(String.valueOf(epf).trim().toUpperCase(Locale.ROOT));
             if (known != null) return known;

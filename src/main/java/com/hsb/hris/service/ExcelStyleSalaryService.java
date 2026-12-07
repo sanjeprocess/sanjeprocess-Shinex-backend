@@ -362,6 +362,7 @@ public class ExcelStyleSalaryService {
             // Additions for this month/year, split into the salary sheet columns
             double performance = dayAllowanceTotal;
             double transport = 0;
+            double dayOff = 0;
             double attendanceAllowance = 0;
             double otherAdditions = 0;
             double statutoryPay = 0;
@@ -380,6 +381,7 @@ public class ExcelStyleSalaryService {
                     AdditionMaster master = add.getAddCode() == null ? null : additionMasters.get(add.getAddCode().trim().toUpperCase());
                     String name = master != null && master.getAdditionName() != null ? master.getAdditionName().toLowerCase() : "";
                     if (name.contains("performance")) performance += amt;
+                    else if (name.replaceAll("[^a-z]", "").startsWith("dayoff")) dayOff += amt;
                     else if (name.contains("transport")) transport += amt;
                     else if (name.contains("attendance")) attendanceAllowance += amt;
                     else otherAdditions += amt;
@@ -425,7 +427,7 @@ public class ExcelStyleSalaryService {
             SalaryCalculation calc = calculateRow(
                     epf, empName, plant, yr, mo,
                     dailyRate, shift1Days, shift2Days, poyaDays, 0.0, otHours,
-                    performance, transport + otherAdditions + statutoryPay, attendanceAllowance,
+                    performance, transport + dayOff + otherAdditions + statutoryPay, attendanceAllowance,
                     advance, telephone, mealValue, loanCut, uniform + otherDeduct,
                     Math.round(poyaAmount * 100.0) / 100.0, statutoryValue
             );
@@ -452,6 +454,7 @@ public class ExcelStyleSalaryService {
             row.otTotal = OtPay.amount(otHours, row.otRate);
             row.performanceAllowance = round2(performance);
             row.transportAllowance = transport;
+            row.dayOffAllowance = round2(dayOff);
             row.attendanceAllowance = attendanceAllowance;
             row.otherAdditions = round2(otherAdditions + statutoryPay);
             row.statutoryHolidayPay = statutoryPay;
@@ -544,6 +547,7 @@ public class ExcelStyleSalaryService {
         public double otTotal;
         public double performanceAllowance;
         public double transportAllowance;
+        public double dayOffAllowance;
         public double attendanceAllowance;
         public double otherAdditions;
         public double statutoryHolidayPay;

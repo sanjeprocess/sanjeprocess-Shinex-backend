@@ -12,4 +12,7 @@ public interface EmployeeService {
     void deleteById(String id);
     List<Employee> findByBusinessCenter(String bc);
     String getNextEpfNo(String bc);
+
+    /** Moves the business center's Last EPF No up to a newly added employee's number. */
+    default void recordNewEpf(Employee e) { }
 }

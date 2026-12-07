@@ -25,6 +25,10 @@ public class AdditionMaster {
     @Column(name = "Add_Other", length = 1)
     private String addOther;
 
+    // Business center that owns this type; empty means shared by every center
+    @Column(name = "Business_Center", length = 100)
+    private String businessCenter;
+
     public String getAdditionCode() { return additionCode; }
     public void setAdditionCode(String additionCode) { this.additionCode = additionCode; }
     public String getAdditionName() { return additionName; }
@@ -37,4 +41,6 @@ public class AdditionMaster {
     public void setAddToBasic(String addToBasic) { this.addToBasic = addToBasic; }
     public String getAddOther() { return addOther; }
     public void setAddOther(String addOther) { this.addOther = addOther; }
+    public String getBusinessCenter() { return businessCenter; }
+    public void setBusinessCenter(String businessCenter) { this.businessCenter = businessCenter; }
 }

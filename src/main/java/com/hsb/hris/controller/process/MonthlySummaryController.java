@@ -84,6 +84,15 @@ public class MonthlySummaryController {
                     row.put("amount", value(a.getAddAmount()));
                     row.put("addEpf", master != null && "Y".equalsIgnoreCase(master.getAddToEpf()));
                     row.put("addToBasic", master != null && "Y".equalsIgnoreCase(master.getAddToBasic()));
+                    // Day Off additions are paid per day at the master value; days are stored or derived from the amount
+                    boolean dayOff = isDayOffAddition(master);
+                    row.put("dayOff", dayOff);
+                    if (dayOff) {
+                        double rate = master.getAdditionValue() == null ? 0 : master.getAdditionValue();
+                        double days = a.getAddDays() != null ? a.getAddDays() : (rate > 0 ? value(a.getAddAmount()) / rate : 0);
+                        row.put("days", Math.round(days * 100.0) / 100.0);
+                        row.put("rate", rate);
+                    }
                     return row;
                 }).toList();
         result.put("additions", addRows);
@@ -492,4 +501,10 @@ public class MonthlySummaryController {
     }
 
     private double value(Double number) { return number == null ? 0d : number; }
+
+    private static boolean isDayOffAddition(AdditionMaster master) {
+        if (master == null || master.getAdditionName() == null) return false;
+        String name = master.getAdditionName().toLowerCase().replaceAll("[^a-z]", "");
+        return name.equals("dayoff") || name.startsWith("dayoff");
+    }
 }

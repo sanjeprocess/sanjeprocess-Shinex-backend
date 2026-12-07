@@ -29,21 +29,56 @@ public abstract class GenericMasterController<T, ID> {
     }
 
     @PostMapping
-    public T create(@RequestBody T entity) { return repo.save(entity); }
+    @SuppressWarnings("unchecked")
+    public T create(@RequestBody T entity) {
+        // save() overwrites a record with the same id, so creating over another center's record is refused
+        Object id = idOf(entity);
+        Optional<T> existing = Optional.empty();
+        if (id != null) {
+            try {
+                existing = repo.findById(normalizeId((ID) id));
+            } catch (RuntimeException ex) {
+                // an id of another type: nothing to compare against
+            }
+        }
+        existing.ifPresent(BusinessCenterScope::assertWritable);
+        return repo.save(entity);
+    }
 
     @PutMapping("/{id}")
     public ResponseEntity<T> update(@PathVariable ID id, @RequestBody T entity) {
         Optional<T> existing = repo.findById(id);
         if (existing.isEmpty()) return ResponseEntity.notFound().build();
-        BusinessCenterScope.assertVisible(existing.get());
+        BusinessCenterScope.assertWritable(existing.get());
         return ResponseEntity.ok(repo.save(entity));
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable ID id) {
-        repo.findById(normalizeId(id)).ifPresent(BusinessCenterScope::assertVisible);
+        repo.findById(normalizeId(id)).ifPresent(BusinessCenterScope::assertWritable);
         repo.deleteById(normalizeId(id));
         return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * The value of an entity's single @Id field, or null when it has none or a composite key
+     * (composite-key records carry an EPF number, which the request advice already checks).
+     */
+    private Object idOf(T entity) {
+        java.lang.reflect.Field idField = null;
+        for (java.lang.reflect.Field field : entity.getClass().getDeclaredFields()) {
+            if (field.isAnnotationPresent(jakarta.persistence.Id.class)) {
+                if (idField != null) return null;
+                idField = field;
+            }
+        }
+        if (idField == null) return null;
+        try {
+            idField.setAccessible(true);
+            return idField.get(entity);
+        } catch (IllegalAccessException ex) {
+            return null;
+        }
     }
 
     @SuppressWarnings("unchecked")

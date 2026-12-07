@@ -32,6 +32,13 @@ public class ShiftSettingsSchema {
         addColumn("TBL_Audit_Log", "User_Role", "NVARCHAR(30) NULL");
         addColumn("TBL_Audit_Log", "Business_Center", "NVARCHAR(100) NULL");
         addColumn("TBL_M_Customer", "Business_Center", "NVARCHAR(100) NULL");
+        addColumn("TBL_Emp_Master", "Emp_Code", "NVARCHAR(10) NULL");
+        // Last EPF number given in each business center; the next new employee gets this + 1
+        addColumn("TBL_M_Company", "Last_EPF_No", "BIGINT NULL");
+        fill("UPDATE dbo.TBL_Emp_Master SET Emp_Code = N'91' WHERE NULLIF(LTRIM(RTRIM(Emp_Code)), '') IS NULL");
+        addColumn("TBL_T_Addition", "Add_Days", "FLOAT NULL");
+        addColumn("TBL_Addition_Master", "Business_Center", "NVARCHAR(100) NULL");
+        addColumn("TBL_Dudction_Master", "Business_Center", "NVARCHAR(100) NULL");
         fillEmptyBusinessCenters();
     }
 
@@ -66,6 +73,15 @@ public class ShiftSettingsSchema {
                     "Action_Type NVARCHAR(20) NULL, Module_Name NVARCHAR(50) NULL, Entity_ID NVARCHAR(50) NULL, Change_Details NVARCHAR(1000) NULL)");
         } catch (Exception ex) {
             log.warn("Creating TBL_Audit_Log failed: {}", ex.getMessage());
+        }
+    }
+
+    // Default values for a newly added column
+    private void fill(String sql) {
+        try {
+            jdbc.execute(sql);
+        } catch (Exception ex) {
+            log.warn("Filling default values failed: {}", ex.getMessage());
         }
     }
 

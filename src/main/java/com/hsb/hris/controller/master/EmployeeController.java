@@ -73,7 +73,9 @@ public class EmployeeController {
             if (e.getDateOfBirth() == null || e.getHiredDate() == null || e.getHiredMonth() == null || e.getHiredMonth().isBlank()) {
                 return ResponseEntity.badRequest().body("Date of birth, hired date, and hired month are required");
             }
-            return ResponseEntity.ok(service.save(e));
+            Employee saved = service.save(e);
+            service.recordNewEpf(saved);
+            return ResponseEntity.ok(saved);
         } catch (DataIntegrityViolationException ex) {
             System.err.println("Employee database constraint failed");
             ex.printStackTrace();
@@ -94,6 +96,7 @@ public class EmployeeController {
             e.setHiredMonth(monthName.substring(0, 1).toUpperCase() + monthName.substring(1).toLowerCase());
         }
         e.setHiredMonth(trim(e.getHiredMonth(), 15));
+        e.setEmpCode(e.getEmpCode() == null || e.getEmpCode().isBlank() ? "91" : trim(e.getEmpCode(), 10));
     }
 
     private String code(String value) {
@@ -143,6 +146,7 @@ public class EmployeeController {
             if (e.getSundayPoyaExtra() != null) existing.setSundayPoyaExtra(e.getSundayPoyaExtra());
             if (e.getPhotoUrl() != null && !e.getPhotoUrl().isBlank()) existing.setPhotoUrl(e.getPhotoUrl());
             if (e.getStatutoryHolidayEligible() != null) existing.setStatutoryHolidayEligible(e.getStatutoryHolidayEligible());
+            if (e.getEmpCode() != null) existing.setEmpCode(e.getEmpCode());
             normalize(existing);
             return ResponseEntity.ok(service.save(existing));
         }).orElse(ResponseEntity.notFound().build());

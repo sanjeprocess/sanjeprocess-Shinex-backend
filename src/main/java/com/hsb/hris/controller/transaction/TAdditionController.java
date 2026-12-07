@@ -43,6 +43,7 @@ public class TAdditionController extends GenericMasterController<TAddition, TAdd
             existing.setEveryMonth(entity.getEveryMonth());
             existing.setAddMonth(entity.getAddMonth());
             existing.setAddYear(entity.getAddYear());
+            existing.setAddDays(entity.getAddDays());
             return ResponseEntity.ok(repo.save(existing));
         }).orElse(ResponseEntity.notFound().build());
     }

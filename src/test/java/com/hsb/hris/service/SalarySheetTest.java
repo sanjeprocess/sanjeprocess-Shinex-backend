@@ -113,6 +113,24 @@ class SalarySheetTest {
     }
 
     @Test
+    void dayOffAdditionIsInTheDayOffColumnAndInGross() {
+        AdditionMaster dayOff = new AdditionMaster();
+        dayOff.setAdditionCode("DO");
+        dayOff.setAdditionName("Day Off");
+        List<AdditionMaster> masters = new ArrayList<>(additionMasters.findAll());
+        masters.add(dayOff);
+        when(additionMasters.findAll()).thenReturn(masters);
+        worked("P01", 1, 20, false, false, null, 0);
+        SalarySheetRow without = sheet().get(0);
+
+        addition("DO", 3000);   // 2 days x 1,500 from the master
+        SalarySheetRow r = sheet().get(0);
+        assertEquals(3000, r.dayOffAllowance, 0.001);
+        assertEquals(3000, r.otherAdditions + r.dayOffAllowance - without.otherAdditions, 0.001);
+        assertEquals(without.grossSalary + 3000, r.grossSalary, 0.001);
+    }
+
+    @Test
     void columnsMatchThePrintedSheet() {
         worked("P01", 1, 20, false, false, null, 2.4375);  // 20 x 2.4375 = 48.75 OT hours
         worked("P01", 22, 1, false, true, null, 0);

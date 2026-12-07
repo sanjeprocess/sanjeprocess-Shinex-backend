@@ -33,4 +33,8 @@ public interface EmployeeRepository extends JpaRepository<Employee, String> {
 
     @Query("SELECT e.epfNo FROM Employee e")
     List<String> findAllEpfNos();
+
+    /** EPF number and business center of every employee (for the next EPF number per business center). */
+    @Query("SELECT e.epfNo, e.businessCenter FROM Employee e")
+    List<Object[]> findAllEpfNosWithCenter();
 }

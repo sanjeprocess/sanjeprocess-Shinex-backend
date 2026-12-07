@@ -25,6 +25,10 @@ public class DeductionMaster {
     @Column(name = "Add_Other", length = 1)
     private String other;
 
+    // Business center that owns this type; empty means shared by every center
+    @Column(name = "Business_Center", length = 100)
+    private String businessCenter;
+
     public String getDudCode() { return dudCode; }
     public void setDudCode(String dudCode) { this.dudCode = dudCode; }
     public String getDudName() { return dudName; }
@@ -37,4 +41,6 @@ public class DeductionMaster {
     public void setIfUniform(String ifUniform) { this.ifUniform = ifUniform; }
     public String getOther() { return other; }
     public void setOther(String other) { this.other = other; }
+    public String getBusinessCenter() { return businessCenter; }
+    public void setBusinessCenter(String businessCenter) { this.businessCenter = businessCenter; }
 }

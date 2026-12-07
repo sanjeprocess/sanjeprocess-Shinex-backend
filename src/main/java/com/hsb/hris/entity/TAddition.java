@@ -32,6 +32,10 @@ public class TAddition {
     @Column(name = "Add_Year", length = 4)
     private String addYear;
 
+    // Number of days for per-day additions such as Day Off (amount = days x master value)
+    @Column(name = "Add_Days")
+    private Double addDays;
+
     public String getEpfNo() { return epfNo; }
     public void setEpfNo(String epfNo) { this.epfNo = epfNo; }
     public String getAddCode() { return addCode; }
@@ -46,4 +50,6 @@ public class TAddition {
     public void setAddMonth(BigDecimal addMonth) { this.addMonth = addMonth; }
     public String getAddYear() { return addYear; }
     public void setAddYear(String addYear) { this.addYear = addYear; }
+    public Double getAddDays() { return addDays; }
+    public void setAddDays(Double addDays) { this.addDays = addDays; }
 }
