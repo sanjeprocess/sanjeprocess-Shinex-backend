@@ -21,9 +21,22 @@ public class JwtUtil {
 
     private javax.crypto.SecretKey key;
 
+    // The secret that used to be written in application.properties: it is public, so it is never used
+    private static final String OLD_PUBLIC_SECRET = "shinex_hris_super_secret_jwt_key_2026_at_least_32_bytes_long";
+
     @PostConstruct
     public void init() {
-        if (secret == null || secret.getBytes(java.nio.charset.StandardCharsets.UTF_8).length < 32) {
+        if (secret == null || secret.isBlank() || OLD_PUBLIC_SECRET.equals(secret.trim())) {
+            // No private JWT_SECRET set on the server: use a random one, so nobody can make a login token.
+            // Users log in again after each restart; set JWT_SECRET (64+ random characters) to keep logins.
+            byte[] random = new byte[64];
+            new java.security.SecureRandom().nextBytes(random);
+            this.key = Keys.hmacShaKeyFor(random);
+            org.slf4j.LoggerFactory.getLogger(JwtUtil.class)
+                    .warn("JWT_SECRET is not set: a random signing key is used. Set JWT_SECRET on the server.");
+            return;
+        }
+        if (secret.getBytes(java.nio.charset.StandardCharsets.UTF_8).length < 32) {
             throw new IllegalStateException("JWT_SECRET must contain at least 32 bytes.");
         }
         this.key = Keys.hmacShaKeyFor(secret.getBytes(java.nio.charset.StandardCharsets.UTF_8));

@@ -36,6 +36,10 @@ public class TAddition {
     @Column(name = "Add_Days")
     private Double addDays;
 
+    // Day Off: the days of the month the employee got off, e.g. "8,12"
+    @Column(name = "Day_Off_Dates", length = 200)
+    private String dayOffDates;
+
     public String getEpfNo() { return epfNo; }
     public void setEpfNo(String epfNo) { this.epfNo = epfNo; }
     public String getAddCode() { return addCode; }
@@ -52,4 +56,6 @@ public class TAddition {
     public void setAddYear(String addYear) { this.addYear = addYear; }
     public Double getAddDays() { return addDays; }
     public void setAddDays(Double addDays) { this.addDays = addDays; }
+    public String getDayOffDates() { return dayOffDates; }
+    public void setDayOffDates(String dayOffDates) { this.dayOffDates = dayOffDates; }
 }

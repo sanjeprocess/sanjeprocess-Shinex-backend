@@ -460,6 +460,56 @@ public class ReportController {
                 .toList();
     }
 
+    /**
+     * EPF e-Return (online Form C file): one line per member for the month, from the same salary sheet as the
+     * EPF C Form. Total earnings = EPF earnings; employer 12%, member 8%, total 20%. Days worked = shift 1 + shift 2
+     * + Sunday / Poya days. Occupation grade = the employee's Code (e.g. 91), 91 when it is not set.
+     */
+    @GetMapping("/epf-e-return")
+    public List<Map<String, Object>> epfEReturn(
+            @RequestParam String businessCenter,
+            @RequestParam String year,
+            @RequestParam String month) {
+        Map<String, Employee> employees = new HashMap<>();
+        for (Employee e : employeeRepository.findAll()) {
+            if (e.getEpfNo() != null) employees.putIfAbsent(e.getEpfNo().trim().toUpperCase(), e);
+        }
+        Map<String, Map<String, Object>> byMember = new LinkedHashMap<>();
+        for (SalarySheetRow row : salaryService.buildSalarySheet(year, normalizeMonth(month), null, businessCenter)) {
+            if (row.epfBase <= 0) continue;
+            String key = row.epfNo.trim().toUpperCase();
+            Employee emp = employees.get(key);
+            Map<String, Object> line = byMember.computeIfAbsent(key, k -> {
+                Map<String, Object> r = new LinkedHashMap<>();
+                r.put("epfNo", row.epfNo.trim());
+                r.put("nicNo", emp != null && emp.getNicNo() != null ? emp.getNicNo().trim() : trim(row.nicNo));
+                r.put("lastName", emp != null && emp.getLastName() != null ? emp.getLastName().trim() : row.employeeName);
+                r.put("initials", emp != null && emp.getFirstName() != null ? emp.getFirstName().trim() : "");
+                r.put("memberNumber", etfMemberNumber(row.epfNo));
+                r.put("earnings", 0.0);
+                r.put("daysWorked", 0.0);
+                String code = emp != null ? trim(emp.getEmpCode()) : "";
+                r.put("occupationGrade", code.isEmpty() ? "91" : code);
+                r.put("businessCenter", row.businessCenter);
+                return r;
+            });
+            line.put("earnings", Math.round(((Double) line.get("earnings") + row.epfBase) * 100.0) / 100.0);
+            line.put("daysWorked", (Double) line.get("daysWorked") + row.shift1Days + row.shift2Days + row.poyaDays);
+        }
+        List<Map<String, Object>> lines = new ArrayList<>(byMember.values());
+        for (Map<String, Object> line : lines) {
+            double earnings = (Double) line.get("earnings");
+            double employer = Math.round(earnings * 0.12 * 100.0) / 100.0;
+            double member = Math.round(earnings * 0.08 * 100.0) / 100.0;
+            line.put("employerContribution", employer);
+            line.put("memberContribution", member);
+            line.put("totalContribution", Math.round((employer + member) * 100.0) / 100.0);
+        }
+        lines.sort(java.util.Comparator.comparingLong((Map<String, Object> r) -> (Long) r.get("memberNumber"))
+                .thenComparing(r -> String.valueOf(r.get("epfNo"))));
+        return lines;
+    }
+
     // The number in an EPF No: E1012 -> 1012, 91EPF004 -> 4, EPF005 -> 5 (no number -> very large, sorts last)
     static long etfMemberNumber(String epfNo) {
         String v = epfNo == null ? "" : epfNo.trim().toUpperCase();

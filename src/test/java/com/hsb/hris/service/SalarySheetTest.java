@@ -113,6 +113,86 @@ class SalarySheetTest {
     }
 
     @Test
+    void addToEpfTickChargesEpfAndEtfOnTheAddition() {
+        AdditionMaster epfAdd = new AdditionMaster();
+        epfAdd.setAdditionCode("E1");
+        epfAdd.setAdditionName("Special Allowance");
+        epfAdd.setAddToEpf("Y");
+        AdditionMaster plainAdd = new AdditionMaster();
+        plainAdd.setAdditionCode("E2");
+        plainAdd.setAdditionName("Festival Bonus");
+        plainAdd.setAddToEpf("N");
+        List<AdditionMaster> masters = new ArrayList<>(additionMasters.findAll());
+        masters.add(epfAdd);
+        masters.add(plainAdd);
+        when(additionMasters.findAll()).thenReturn(masters);
+        worked("P01", 1, 20, false, false, null, 0);   // 20 x 840 = 16,800
+        SalarySheetRow before = sheet().get(0);
+        assertEquals(16800, before.epfBase, 0.001);
+
+        addition("E2", 5000);   // no tick: in gross, no EPF / ETF on it
+        SalarySheetRow noTick = sheet().get(0);
+        assertEquals(before.grossSalary + 5000, noTick.grossSalary, 0.001);
+        assertEquals(16800, noTick.epfBase, 0.001);
+        assertEquals(before.epf8, noTick.epf8, 0.001);
+        assertEquals(before.etf3, noTick.etf3, 0.001);
+
+        addition("E1", 1000);   // Add to EPF ticked: EPF 8% / 12% and ETF 3% charged on it too
+        SalarySheetRow ticked = sheet().get(0);
+        assertEquals(17800, ticked.epfBase, 0.001);
+        assertEquals(1424.00, ticked.epf8, 0.001);    // 17,800 x 8%
+        assertEquals(2136.00, ticked.epf12, 0.001);   // 17,800 x 12%
+        assertEquals(534.00, ticked.etf3, 0.001);     // 17,800 x 3%
+        assertEquals(noTick.netSalary + 1000 - 80, ticked.netSalary, 0.001);
+    }
+
+    // A line of the Ridigama 11/2026 branch sheet: Day Off has "Add to EPF" ticked; it is paid separately after its EPF
+    private SalarySheetRow ridigamaLine(String name, int normalDays, int poyaDays, double ot, double dayOffAmount) {
+        Employee e = new Employee();
+        e.setEpfNo("E72");
+        e.setFirstName(name);
+        e.setPlantCode("P01");
+        e.setBasicSalary(1500.0);
+        when(employees.findAll()).thenReturn(List.of(e));
+        AdditionMaster dayOff = new AdditionMaster();
+        dayOff.setAdditionCode("DO");
+        dayOff.setAdditionName("Day Off");
+        dayOff.setAddToEpf("Y");
+        List<AdditionMaster> masters = new ArrayList<>(additionMasters.findAll());
+        masters.add(dayOff);
+        when(additionMasters.findAll()).thenReturn(masters);
+        worked("P01", 1, normalDays, false, false, null, 0);
+        worked("P01", 25, poyaDays, false, true, null, 0);
+        rows.get(0).setTotalOt(ot);
+        rows.forEach(a -> { a.setNoOfMeal(0.0); a.setTotalMealValue(0.0); });
+        addition("DO", dayOffAmount);
+        return sheet().get(0);
+    }
+
+    @Test
+    void ridigamaPemalathaE74() {
+        SalarySheetRow r = ridigamaLine("W A PEMALATHA", 21, 2, 48.75, 3000);
+        assertEquals(31500.00, r.shift1Total, 0.001);
+        assertEquals(4500.00, r.poyaTotal, 0.001);
+        assertEquals(13710.94, r.otTotal, 0.001);
+        assertEquals(3000.00, r.dayOffAllowance, 0.001);
+        assertEquals(52710.94, r.grossSalary, 0.001);
+        assertEquals(3120.00, r.epf8, 0.001);             // 8% x (31,500 + 4,500 + 3,000)
+        assertEquals(3120.00, r.totalDeductions, 0.001);
+        assertEquals(46830.94, r.netSalary, 0.001);       // 52,710.94 - 3,120 - (3,000 - 240)
+    }
+
+    @Test
+    void ridigamaRamyalathaE72() {
+        SalarySheetRow r = ridigamaLine("U D RAMYALATHA", 19, 2, 46.25, 1500);
+        assertEquals(28500.00, r.shift1Total, 0.001);
+        assertEquals(13007.81, r.otTotal, 0.001);
+        assertEquals(47507.81, r.grossSalary, 0.001);
+        assertEquals(2760.00, r.epf8, 0.001);
+        assertEquals(43367.81, r.netSalary, 0.001);       // 47,507.81 - 2,760 - (1,500 - 120)
+    }
+
+    @Test
     void dayOffAdditionIsInTheDayOffColumnAndInGross() {
         AdditionMaster dayOff = new AdditionMaster();
         dayOff.setAdditionCode("DO");

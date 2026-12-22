@@ -333,7 +333,13 @@ public class MonthlySummaryController {
             totalDeductions = attendance.getTotalDeduction();
         }
 
-        double netSalary = Math.round((grossSalary - totalDeductions) * 100.0) / 100.0;
+        // Day Off additions are paid separately (DAY OFF sheet) after their EPF: in Gross, not in Net - same as the salary sheet
+        double dayOffPaidSeparately = com.hsb.hris.service.ExcelStyleSalaryService.dayOffPaidSeparately(
+                addRows.stream().filter(r -> Boolean.TRUE.equals(r.get("dayOff"))).mapToDouble(r -> (Double) r.get("amount")).sum(),
+                addRows.stream().filter(r -> Boolean.TRUE.equals(r.get("dayOff")) && Boolean.TRUE.equals(r.get("addEpf")))
+                        .mapToDouble(r -> (Double) r.get("amount")).sum());
+        result.put("dayOffPaidSeparately", dayOffPaidSeparately);
+        double netSalary = Math.round((grossSalary - totalDeductions - dayOffPaidSeparately) * 100.0) / 100.0;
         if (attendance != null && attendance.getNetSalary() != null && attendance.getNetSalary() > 0) {
             netSalary = attendance.getNetSalary();
         }

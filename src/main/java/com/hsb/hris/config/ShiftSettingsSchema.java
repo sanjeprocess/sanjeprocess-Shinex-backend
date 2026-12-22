@@ -28,6 +28,7 @@ public class ShiftSettingsSchema {
         addColumn("TBL_T_Attendance", "Min_Work_Hours", "FLOAT NULL");
         addColumn("TBL_T_Attendance", "Day_Off", "NCHAR(1) NULL");
         createAuditTable();
+        createPlantTransferTable();
         addColumn("TBL_Audit_Log", "Login_Name", "NVARCHAR(50) NULL");
         addColumn("TBL_Audit_Log", "User_Role", "NVARCHAR(30) NULL");
         addColumn("TBL_Audit_Log", "Business_Center", "NVARCHAR(100) NULL");
@@ -37,6 +38,9 @@ public class ShiftSettingsSchema {
         addColumn("TBL_M_Company", "Last_EPF_No", "BIGINT NULL");
         fill("UPDATE dbo.TBL_Emp_Master SET Emp_Code = N'91' WHERE NULLIF(LTRIM(RTRIM(Emp_Code)), '') IS NULL");
         addColumn("TBL_T_Addition", "Add_Days", "FLOAT NULL");
+        addColumn("TBL_T_Addition", "Day_Off_Dates", "NVARCHAR(200) NULL");
+        addColumn("TBL_Emp_Master", "Emp_Active", "BIT NULL");
+        fill("UPDATE dbo.TBL_Emp_Master SET Emp_Active = 1 WHERE Emp_Active IS NULL");
         addColumn("TBL_Addition_Master", "Business_Center", "NVARCHAR(100) NULL");
         addColumn("TBL_Dudction_Master", "Business_Center", "NVARCHAR(100) NULL");
         fillEmptyBusinessCenters();
@@ -62,6 +66,19 @@ public class ShiftSettingsSchema {
             } catch (Exception ex) {
                 log.warn("Filling empty business centers failed: {}", ex.getMessage());
             }
+        }
+    }
+
+    // Plant transfers (they used to be kept in memory only and were lost on restart)
+    private void createPlantTransferTable() {
+        try {
+            jdbc.execute("IF OBJECT_ID(N'dbo.TBL_T_Plant_Transfer', N'U') IS NULL CREATE TABLE dbo.TBL_T_Plant_Transfer (" +
+                    "Transfer_ID NVARCHAR(64) NOT NULL PRIMARY KEY, EPF_No NVARCHAR(20) NULL, Employee_Name NVARCHAR(150) NULL, " +
+                    "From_Plant NVARCHAR(200) NULL, To_Plant NVARCHAR(200) NULL, Transfer_Date NVARCHAR(10) NULL, End_Date NVARCHAR(10) NULL, " +
+                    "Days_Worked INT NULL, Profit_Center NVARCHAR(100) NULL, Transfer_Type NVARCHAR(40) NULL, Status NVARCHAR(20) NULL, " +
+                    "Work_Details NVARCHAR(1000) NULL, Business_Center NVARCHAR(100) NULL, Created_At NVARCHAR(50) NULL)");
+        } catch (Exception ex) {
+            log.warn("Creating TBL_T_Plant_Transfer failed: {}", ex.getMessage());
         }
     }
 

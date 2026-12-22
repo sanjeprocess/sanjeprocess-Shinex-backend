@@ -54,6 +54,8 @@ class LoginBusinessCenterTest {
         when(centers.findById("B001")).thenReturn(Optional.of(shinex));
         when(centers.findById("B002")).thenReturn(Optional.of(alfa));
         when(encoder.matches("right", "right")).thenReturn(true);
+        // an old plain-text password is saved encrypted after login; this stand-in encoder keeps it readable
+        when(encoder.encode("right")).thenReturn("right");
         when(jwt.generateToken(anyString(), any())).thenReturn("token");
     }
 

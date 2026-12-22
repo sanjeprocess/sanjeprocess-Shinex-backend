@@ -47,7 +47,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             String token = header.substring(7);
             if (jwtUtil.validateToken(token)) {
                 String username = jwtUtil.getUsername(token);
-                String role = jwtUtil.getRole(token);
+                LoginUser user = userRepository.findByLoginName(username).orElse(null);
+                if (user == null) {
+                    reject(response, HttpServletResponse.SC_UNAUTHORIZED, "This account no longer exists.");
+                    return;
+                }
+                if (user.isBlocked()) {
+                    reject(response, HttpServletResponse.SC_FORBIDDEN, "This account is blocked.");
+                    return;
+                }
+                // The role comes from the database, so a changed or removed role counts at once
+                String role = user.getRole() != null ? user.getRole() : "ADMIN";
                 
                 List<SimpleGrantedAuthority> authorities = new ArrayList<>();
                 authorities.add(new SimpleGrantedAuthority("ROLE_" + role.toUpperCase()));
@@ -64,17 +74,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                 SecurityContextHolder.getContext().setAuthentication(auth);
 
-                LoginUser user = userRepository.findByLoginName(username).orElse(null);
                 boolean superAdmin = BusinessCenterScope.isSuperAdminRole(role);
-                if (user == null && !superAdmin) {
-                    SecurityContextHolder.clearContext();
-                    reject(response, HttpServletResponse.SC_UNAUTHORIZED, "This account no longer exists.");
-                    return;
-                }
-                if (user != null && user.isBlocked() && !superAdmin) {
-                    reject(response, HttpServletResponse.SC_FORBIDDEN, "This account is blocked.");
-                    return;
-                }
                 if (!superAdmin && user != null && !user.isCanViewSite()
                         && !request.getRequestURI().startsWith(request.getContextPath() + "/api/auth")) {
                     reject(response, HttpServletResponse.SC_FORBIDDEN, "This account does not have site access.");

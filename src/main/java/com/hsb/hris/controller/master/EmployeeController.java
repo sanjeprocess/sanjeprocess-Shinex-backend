@@ -97,6 +97,7 @@ public class EmployeeController {
         }
         e.setHiredMonth(trim(e.getHiredMonth(), 15));
         e.setEmpCode(e.getEmpCode() == null || e.getEmpCode().isBlank() ? "91" : trim(e.getEmpCode(), 10));
+        if (e.getStatusActive() == null) e.setStatusActive(Boolean.TRUE);   // new employees are Active
     }
 
     private String code(String value) {
@@ -146,6 +147,7 @@ public class EmployeeController {
             if (e.getSundayPoyaExtra() != null) existing.setSundayPoyaExtra(e.getSundayPoyaExtra());
             if (e.getPhotoUrl() != null && !e.getPhotoUrl().isBlank()) existing.setPhotoUrl(e.getPhotoUrl());
             if (e.getStatutoryHolidayEligible() != null) existing.setStatutoryHolidayEligible(e.getStatutoryHolidayEligible());
+            if (e.getStatusActive() != null) existing.setStatusActive(e.getStatusActive());
             if (e.getEmpCode() != null) existing.setEmpCode(e.getEmpCode());
             normalize(existing);
             return ResponseEntity.ok(service.save(existing));

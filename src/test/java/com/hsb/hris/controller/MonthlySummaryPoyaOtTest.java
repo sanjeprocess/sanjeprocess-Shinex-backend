@@ -47,6 +47,40 @@ class MonthlySummaryPoyaOtTest {
     // Deduction Transactions screen rows
     private final DeductionTransactionRepository transactions = mock(DeductionTransactionRepository.class);
 
+    // Transaction Additions of the month and their Addition Types
+    private final List<com.hsb.hris.entity.TAddition> additionRows = new ArrayList<>();
+    private final List<com.hsb.hris.entity.AdditionMaster> additionTypes = new ArrayList<>();
+
+    private void addAddition(String code, String name, boolean addToEpf, double amount) {
+        com.hsb.hris.entity.AdditionMaster type = new com.hsb.hris.entity.AdditionMaster();
+        type.setAdditionCode(code);
+        type.setAdditionName(name);
+        type.setAddToEpf(addToEpf ? "Y" : "N");
+        additionTypes.add(type);
+        com.hsb.hris.entity.TAddition add = new com.hsb.hris.entity.TAddition();
+        add.setEpfNo("E1");
+        add.setAddCode(code);
+        add.setAddAmount(amount);
+        add.setAddYear("2026");
+        add.setAddMonth(java.math.BigDecimal.valueOf(10));
+        additionRows.add(add);
+    }
+
+    @Test
+    void addToEpfTickChargesEpfAndEtfOnThePaySheetToo() {
+        List<Attendance> rows = new ArrayList<>();
+        for (int d = 1; d <= 4; d++) rows.add(row(String.format("2026-10-%02d", d + 4), false, null, 0));   // 4 x 2,500 = 10,000
+        addAddition("E1", "Special Allowance", true, 1000);   // ticked: EPF / ETF charged on it
+        addAddition("E2", "Festival Bonus", false, 5000);     // not ticked: no EPF / ETF on it
+
+        Map<String, Object> result = summary(null, rows);
+
+        assertEquals(10000.0 * 0.08 + 1000 * 0.08, (Double) result.get("epf8"), 0.001);    // 880.00
+        assertEquals(11000.0 * 0.12, (Double) result.get("epf12"), 0.001);                 // 1,320.00
+        assertEquals(11000.0 * 0.03, (Double) result.get("etf3"), 0.001);                  // 330.00
+        assertEquals(16000.0, (Double) result.get("grossSalary"), 0.001);                  // both additions are paid
+    }
+
     private static com.hsb.hris.entity.DeductionTransaction cut(String name, Boolean uniform, double monthly, String start, String end, String status) {
         com.hsb.hris.entity.DeductionTransaction dt = new com.hsb.hris.entity.DeductionTransaction();
         dt.setEpfNo("E1");
@@ -79,8 +113,12 @@ class MonthlySummaryPoyaOtTest {
         when(statutory.computeForEmployee(any(Employee.class), anyString(), anyString(), any())).thenReturn(pay);
         when(statutory.holidaysForMonth("2026", "10")).thenReturn(holidays);
 
-        return new MonthlySummaryController(employees, mock(TAdditionRepository.class), mock(TDeductionRepository.class),
-                mock(TLoanRepository.class), mock(AttendanceSummaryRepository.class), mock(AdditionMasterRepository.class),
+        TAdditionRepository additionRepo = mock(TAdditionRepository.class);
+        when(additionRepo.findAll()).thenReturn(additionRows);
+        AdditionMasterRepository additionMasterRepo = mock(AdditionMasterRepository.class);
+        when(additionMasterRepo.findAll()).thenReturn(additionTypes);
+        return new MonthlySummaryController(employees, additionRepo, mock(TDeductionRepository.class),
+                mock(TLoanRepository.class), mock(AttendanceSummaryRepository.class), additionMasterRepo,
                 mock(DeductionMasterRepository.class), attendance, mock(PlantRepository.class), mock(SectionRepository.class),
                 statutory, transactions).summary("E1", "2026", "10");
     }

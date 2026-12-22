@@ -95,6 +95,10 @@ public class Employee {
     @Column(name = "Statutory_Holiday_Eligible")
     private Boolean statutoryHolidayEligible;
 
+    // Active / Inactive: employees with no activity can be marked Inactive; new employees are Active
+    @Column(name = "Emp_Active")
+    private Boolean statusActive;
+
     // Branch code shown beside the EPF number (e.g. 91); kept out of the EPF number itself
     @Column(name = "Emp_Code", length = 10)
     private String empCode;
@@ -157,6 +161,8 @@ public class Employee {
     public void setPhotoUrl(String photoUrl) { this.photoUrl = photoUrl; }
     public Boolean getStatutoryHolidayEligible() { return statutoryHolidayEligible; }
     public void setStatutoryHolidayEligible(Boolean statutoryHolidayEligible) { this.statutoryHolidayEligible = statutoryHolidayEligible; }
+    public Boolean getStatusActive() { return statusActive; }
+    public void setStatusActive(Boolean statusActive) { this.statusActive = statusActive; }
     public String getEmpCode() { return empCode; }
     public void setEmpCode(String empCode) { this.empCode = empCode; }
 }

@@ -363,10 +363,12 @@ public class ExcelStyleSalaryService {
             double performance = dayAllowanceTotal;
             double transport = 0;
             double dayOff = 0;
+            double dayOffWithEpf = 0;    // Day Off whose type has "Add to EPF" ticked
             double attendanceAllowance = 0;
             double otherAdditions = 0;
             double statutoryPay = 0;
             double statutoryValue = 0;   // Working / Not Working value, without the holiday OT
+            double epfAdditions = 0;     // additions whose type has "Add to EPF" ticked: EPF / ETF are charged on them
             double telephone = 0;
             double advance = 0;
             double uniform = 0;
@@ -380,8 +382,12 @@ public class ExcelStyleSalaryService {
                     double amt = add.getAddAmount() != null ? add.getAddAmount() : 0;
                     AdditionMaster master = add.getAddCode() == null ? null : additionMasters.get(add.getAddCode().trim().toUpperCase());
                     String name = master != null && master.getAdditionName() != null ? master.getAdditionName().toLowerCase() : "";
+                    if (master != null && "Y".equalsIgnoreCase(trim(master.getAddToEpf()))) epfAdditions += amt;
                     if (name.contains("performance")) performance += amt;
-                    else if (name.replaceAll("[^a-z]", "").startsWith("dayoff")) dayOff += amt;
+                    else if (name.replaceAll("[^a-z]", "").startsWith("dayoff")) {
+                        dayOff += amt;
+                        if (master != null && "Y".equalsIgnoreCase(trim(master.getAddToEpf()))) dayOffWithEpf += amt;
+                    }
                     else if (name.contains("transport")) transport += amt;
                     else if (name.contains("attendance")) attendanceAllowance += amt;
                     else otherAdditions += amt;
@@ -429,9 +435,14 @@ public class ExcelStyleSalaryService {
                     dailyRate, shift1Days, shift2Days, poyaDays, 0.0, otHours,
                     performance, transport + dayOff + otherAdditions + statutoryPay, attendanceAllowance,
                     advance, telephone, mealValue, loanCut, uniform + otherDeduct,
-                    Math.round(poyaAmount * 100.0) / 100.0, statutoryValue
+                    // the last value is pay already in gross that EPF / ETF are also charged on
+                    Math.round(poyaAmount * 100.0) / 100.0, statutoryValue + epfAdditions
             );
             calc.setBusinessCenter(businessCenter);
+            // Day Off is paid separately (DAY OFF sheet), after its own EPF 8%: it stays in Gross, the Day Off
+            // column and the EPF, but Net Salary leaves out Day Off - EPF on Day Off (1,500 - 120 = 1,380)
+            double dayOffPaidSeparately = dayOffPaidSeparately(dayOff, dayOffWithEpf);
+            if (dayOffPaidSeparately > 0) calc.setNetSalary(round2(calc.getNetSalary() - dayOffPaidSeparately));
 
             SalarySheetRow row = new SalarySheetRow();
             row.calculation = calc;
@@ -459,7 +470,7 @@ public class ExcelStyleSalaryService {
             row.otherAdditions = round2(otherAdditions + statutoryPay);
             row.statutoryHolidayPay = statutoryPay;
             row.grossSalary = calc.getGrossSalary();
-            row.epfBase = round2(row.shift1Total + row.shift2Total + row.poyaTotal + statutoryValue);
+            row.epfBase = round2(row.shift1Total + row.shift2Total + row.poyaTotal + statutoryValue + epfAdditions);
             row.epf8 = calc.getEpf8();
             row.epf12 = calc.getEpf12();
             row.etf3 = calc.getEtf3();
@@ -512,6 +523,11 @@ public class ExcelStyleSalaryService {
     }
 
     // "P01 / Plant Name" to "P01"; codes may contain spaces ("BA POL")
+    /** Day Off paid outside the salary: the Day Off amount less the employee EPF 8% charged on it. */
+    public static double dayOffPaidSeparately(double dayOff, double dayOffWithEpf) {
+        return Math.round((dayOff - Math.round(dayOffWithEpf * 0.08 * 100.0) / 100.0) * 100.0) / 100.0;
+    }
+
     private static String plantCodeOf(String value) {
         return value == null ? "" : value.split("/", 2)[0].trim();
     }
