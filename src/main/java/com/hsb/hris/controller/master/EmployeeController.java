@@ -3,6 +3,7 @@ package com.hsb.hris.controller.master;
 
 import com.hsb.hris.security.BusinessCenterScope;
 import com.hsb.hris.entity.Employee;
+import com.hsb.hris.service.ApprovalService;
 import com.hsb.hris.service.master.EmployeeService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -131,7 +132,13 @@ public class EmployeeController {
             if (e.getEmailAddress() != null && !e.getEmailAddress().isBlank()) existing.setEmailAddress(e.getEmailAddress());
             if (e.getHiredDate() != null) existing.setHiredDate(e.getHiredDate());
             if (e.getHiredMonth() != null && !e.getHiredMonth().isBlank()) existing.setHiredMonth(e.getHiredMonth());
-            if (e.getBasicSalary() != null && e.getBasicSalary() > 0) existing.setBasicSalary(e.getBasicSalary());
+            Double salaryForApproval = null;
+            if (e.getBasicSalary() != null && e.getBasicSalary() > 0) {
+                boolean changed = existing.getBasicSalary() == null || Math.abs(existing.getBasicSalary() - e.getBasicSalary()) > 0.001;
+                // A salary change by anyone but a Super Admin waits for approval; the other fields still save
+                if (changed && ApprovalService.needsApproval()) salaryForApproval = e.getBasicSalary();
+                else existing.setBasicSalary(e.getBasicSalary());
+            }
             if (e.getBankAccountNumber() != null && !e.getBankAccountNumber().isBlank()) existing.setBankAccountNumber(e.getBankAccountNumber());
             if (e.getBankName() != null && !e.getBankName().isBlank()) existing.setBankName(e.getBankName());
             if (e.getBankBranchName() != null && !e.getBankBranchName().isBlank()) existing.setBankBranchName(e.getBankBranchName());
@@ -150,8 +157,23 @@ public class EmployeeController {
             if (e.getStatusActive() != null) existing.setStatusActive(e.getStatusActive());
             if (e.getEmpCode() != null) existing.setEmpCode(e.getEmpCode());
             normalize(existing);
-            return ResponseEntity.ok(service.save(existing));
+            Employee saved = service.save(existing);
+            if (salaryForApproval != null) {
+                String name = ((saved.getFirstName() == null ? "" : saved.getFirstName()) + " " + (saved.getLastName() == null ? "" : saved.getLastName())).trim();
+                ApprovalService.get().submitAndStop(ApprovalService.EMPLOYEE_SALARY, saved.getEpfNo().trim(),
+                        "Basic salary of " + saved.getEpfNo().trim() + (name.isEmpty() ? "" : " (" + name + ")"),
+                        "Basic salary LKR " + money(saved.getBasicSalary()) + " -> LKR " + money(salaryForApproval) + " (other changes saved)",
+                        java.util.Map.of("epfNo", saved.getEpfNo().trim(), "basicSalary", salaryForApproval,
+                                "oldBasicSalary", saved.getBasicSalary() == null ? 0 : saved.getBasicSalary()),
+                        saved.getBusinessCenter(), saved);
+            }
+            return ResponseEntity.ok(saved);
         }).orElse(ResponseEntity.notFound().build());
+    }
+
+    private static String money(Double v) {
+        double x = v == null ? 0 : v;
+        return x == Math.rint(x) ? String.valueOf((long) x) : String.format("%.2f", x);
     }
 
     @DeleteMapping("/{id}")

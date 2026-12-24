@@ -29,6 +29,7 @@ public class ShiftSettingsSchema {
         addColumn("TBL_T_Attendance", "Day_Off", "NCHAR(1) NULL");
         createAuditTable();
         createPlantTransferTable();
+        createApprovalTable();
         addColumn("TBL_Audit_Log", "Login_Name", "NVARCHAR(50) NULL");
         addColumn("TBL_Audit_Log", "User_Role", "NVARCHAR(30) NULL");
         addColumn("TBL_Audit_Log", "Business_Center", "NVARCHAR(100) NULL");
@@ -70,6 +71,19 @@ public class ShiftSettingsSchema {
     }
 
     // Plant transfers (they used to be kept in memory only and were lost on restart)
+    // Super Admin approvals for salary changes (statutory holidays, basic salary, addition / deduction types)
+    private void createApprovalTable() {
+        try {
+            jdbc.execute("IF OBJECT_ID(N'dbo.TBL_T_Approval_Request', N'U') IS NULL CREATE TABLE dbo.TBL_T_Approval_Request (" +
+                    "Request_ID NVARCHAR(64) NOT NULL PRIMARY KEY, Request_Type NVARCHAR(40) NOT NULL, Entity_Key NVARCHAR(100) NULL, " +
+                    "Title NVARCHAR(200) NULL, Details NVARCHAR(1000) NULL, Payload NVARCHAR(MAX) NULL, Requested_By NVARCHAR(50) NULL, " +
+                    "Requested_Role NVARCHAR(30) NULL, Business_Center NVARCHAR(100) NULL, Requested_At NVARCHAR(19) NULL, " +
+                    "Status NVARCHAR(20) NOT NULL, Decided_By NVARCHAR(50) NULL, Decided_At NVARCHAR(19) NULL, Decision_Note NVARCHAR(500) NULL)");
+        } catch (Exception ex) {
+            log.warn("Approval table check failed: {}", ex.getMessage());
+        }
+    }
+
     private void createPlantTransferTable() {
         try {
             jdbc.execute("IF OBJECT_ID(N'dbo.TBL_T_Plant_Transfer', N'U') IS NULL CREATE TABLE dbo.TBL_T_Plant_Transfer (" +

@@ -6,6 +6,7 @@ import com.hsb.hris.entity.StatutoryHoliday;
 import com.hsb.hris.entity.Section;
 import com.hsb.hris.repository.AttendanceRepository;
 import com.hsb.hris.repository.SectionRepository;
+import com.hsb.hris.service.ApprovalService;
 import com.hsb.hris.service.master.EmployeeService;
 import com.hsb.hris.service.transaction.StatutoryHolidayService;
 import com.hsb.hris.service.transaction.StatutoryHolidayService.EmployeePay;
@@ -98,6 +99,14 @@ public class StatutoryHolidayController {
         LocalDate d = parseDate(date);
         if (d == null) return ResponseEntity.badRequest().body("Invalid holiday date: " + date);
         body.setHolidayDate(d);
+        if (ApprovalService.needsApproval()) {
+            boolean exists = service.holidayExists(d);
+            String name = body.getHolidayName() == null || body.getHolidayName().isBlank() ? "" : " (" + body.getHolidayName().trim() + ")";
+            ApprovalService.get().submitAndStop(ApprovalService.STAT_HOLIDAY_SAVE, d.toString(),
+                    "Statutory holiday " + d + name + (exists ? " - change" : " - add"),
+                    "Working LKR " + fmt(body.getWorkingValue()) + ", Not Working LKR " + fmt(body.getNotWorkingValue()),
+                    body, null, body);
+        }
         return ResponseEntity.ok(service.saveHoliday(body));
     }
 
@@ -105,6 +114,11 @@ public class StatutoryHolidayController {
     public ResponseEntity<Void> delete(@PathVariable String date) {
         LocalDate d = parseDate(date);
         if (d == null) return ResponseEntity.badRequest().build();
+        if (ApprovalService.needsApproval() && service.holidayExists(d)) {
+            ApprovalService.get().submitAndStop(ApprovalService.STAT_HOLIDAY_DELETE, d.toString(),
+                    "Statutory holiday " + d + " - remove", "Remove the holiday and its Working / Not Working selections",
+                    Map.of("holidayDate", d.toString()), null, null);
+        }
         return service.deleteHoliday(d) ? ResponseEntity.noContent().build() : ResponseEntity.notFound().build();
     }
 
@@ -132,6 +146,11 @@ public class StatutoryHolidayController {
             if (match) return s.getBasicSalary() != null && s.getBasicSalary() > 0 ? s.getBasicSalary() : rate;
         }
         return rate;
+    }
+
+    private static String fmt(Double v) {
+        double x = v == null ? 0 : v;
+        return x == Math.rint(x) ? String.valueOf((long) x) : String.valueOf(x);
     }
 
     private LocalDate parseDate(String value) {
